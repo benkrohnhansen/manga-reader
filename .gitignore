@@ -1,0 +1,5 @@
+library/
+node_modules/
+__pycache__/
+*.cbz.part
+ocr/

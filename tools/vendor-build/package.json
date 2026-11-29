@@ -1,0 +1,12 @@
+{
+  "name": "manga-reader-vendor-build",
+  "private": true,
+  "description": "Bundles the Anthropic SDK into app/vendor/anthropic.mjs (no build step for the app itself).",
+  "scripts": {
+    "build": "esbuild entry.mjs --bundle --format=esm --platform=browser --target=safari16 --minify --outfile=../../app/vendor/anthropic.mjs"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^1.12.0",
+    "esbuild": "^0.28.2"
+  }
+}

@@ -1,0 +1,115 @@
+// IndexedDB storage. Everything (pages, progress, translations) lives on the device.
+//
+// Stores:
+//   series       { id, title, direction, addedAt, updatedAt }                key: id
+//   chapters     { seriesId, number, title, pageCount }                     key: [seriesId, number]
+//   pages        { blob }                                                   key: [seriesId, number, index]
+//   progress     { seriesId, chapter, page, updatedAt }                     key: seriesId
+//   translations { id, seriesId, chapter, page, input, result, model, ... } key: id (auto)
+//   ocr          { w, h, blocks: [{ box, v, lines }] }                     key: [seriesId, number, index]
+
+const DB_NAME = "manga-reader";
+const DB_VERSION = 2;
+
+let dbPromise = null;
+
+export function openDB() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = (e) => {
+      const db = req.result;
+      if (e.oldVersion < 1) {
+        db.createObjectStore("series", { keyPath: "id" });
+        db.createObjectStore("chapters", { keyPath: ["seriesId", "number"] });
+        db.createObjectStore("pages");
+        db.createObjectStore("progress", { keyPath: "seriesId" });
+        const tr = db.createObjectStore("translations", { keyPath: "id", autoIncrement: true });
+        tr.createIndex("byPage", ["seriesId", "chapter", "page"]);
+        tr.createIndex("bySeries", "seriesId");
+      }
+      if (e.oldVersion < 2) db.createObjectStore("ocr"); // text found on each page (mokuro)
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error("Database is open in another tab. Close it and try again."));
+  });
+  return dbPromise;
+}
+
+const promisify = (req) =>
+  new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+
+/** Run `fn(stores)` in one transaction; resolves with fn's return value once the transaction commits. */
+async function tx(names, mode, fn) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(names, mode);
+    const stores = Object.fromEntries([names].flat().map((n) => [n, t.objectStore(n)]));
+    let result;
+    t.oncomplete = () => resolve(result);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error || new Error("Transaction aborted"));
+    Promise.resolve(fn(stores)).then((r) => (result = r), (e) => { try { t.abort(); } catch {} reject(e); });
+  });
+}
+
+const seriesRange = (seriesId) => IDBKeyRange.bound([seriesId], [seriesId, []]);
+const chapterPagesRange = (seriesId, number) => IDBKeyRange.bound([seriesId, number], [seriesId, number, []]);
+
+// ---- series ----
+export const getAllSeries = () => tx("series", "readonly", (s) => promisify(s.series.getAll()));
+export const getSeries = (id) => tx("series", "readonly", (s) => promisify(s.series.get(id)));
+export const putSeries = (series) => tx("series", "readwrite", (s) => { s.series.put(series); });
+
+// ---- chapters ----
+export const getChapters = (seriesId) =>
+  tx("chapters", "readonly", (s) => promisify(s.chapters.getAll(seriesRange(seriesId))));
+
+/** Replace one chapter (record, page blobs, page OCR) in a single transaction. */
+export const putChapter = (chapter, blobs, ocr = []) =>
+  tx(["chapters", "pages", "ocr"], "readwrite", (s) => {
+    const range = chapterPagesRange(chapter.seriesId, chapter.number);
+    s.pages.delete(range);
+    s.ocr.delete(range);
+    blobs.forEach((blob, i) => s.pages.put({ blob }, [chapter.seriesId, chapter.number, i]));
+    ocr.forEach((o, i) => { if (o) s.ocr.put(o, [chapter.seriesId, chapter.number, i]); });
+    s.chapters.put({ ...chapter, pageCount: blobs.length, hasOcr: ocr.some(Boolean) });
+  });
+
+// ---- pages ----
+export const getPage = (seriesId, number, index) =>
+  tx("pages", "readonly", (s) => promisify(s.pages.get([seriesId, number, index]))).then((r) => r?.blob ?? null);
+
+/** OCR for one page: { w, h, blocks: [{ box: [x1,y1,x2,y2], v, lines }] }, or null. */
+export const getPageOcr = (seriesId, number, index) =>
+  tx("ocr", "readonly", (s) => promisify(s.ocr.get([seriesId, number, index]))).then((r) => r ?? null);
+
+// ---- progress ----
+export const getProgress = (seriesId) => tx("progress", "readonly", (s) => promisify(s.progress.get(seriesId)));
+export const getAllProgress = () => tx("progress", "readonly", (s) => promisify(s.progress.getAll()));
+export const putProgress = (p) => tx("progress", "readwrite", (s) => { s.progress.put({ ...p, updatedAt: Date.now() }); });
+
+// ---- translations ----
+export const addTranslation = (t) =>
+  tx("translations", "readwrite", (s) => promisify(s.translations.add({ ...t, createdAt: Date.now() })));
+export const getPageTranslations = (seriesId, chapter, page) =>
+  tx("translations", "readonly", (s) => promisify(s.translations.index("byPage").getAll([seriesId, chapter, page])));
+export const getAllTranslations = () => tx("translations", "readonly", (s) => promisify(s.translations.getAll()));
+
+// ---- delete a whole series (pages, OCR, chapters, progress; translations are kept) ----
+export const deleteSeries = (seriesId) =>
+  tx(["series", "chapters", "pages", "ocr", "progress"], "readwrite", (s) => {
+    s.pages.delete(seriesRange(seriesId));
+    s.ocr.delete(seriesRange(seriesId));
+    s.chapters.delete(seriesRange(seriesId));
+    s.progress.delete(seriesId);
+    s.series.delete(seriesId);
+  });
