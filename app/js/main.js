@@ -190,6 +190,8 @@ $("import-input").addEventListener("change", async (e) => {
   const failures = [];
   let imported = 0;
   for (const [i, file] of files.entries()) {
+    // The picker can't filter by type (iPadOS doesn't know .cbz), so check here.
+    if (!/\.(cbz|zip)$/i.test(file.name)) { failures.push(`${file.name}: not a .cbz or .zip file`); continue; }
     title.textContent = `Importing ${i + 1} of ${files.length}: ${file.name}`;
     try {
       await importArchive(file, ({ chapter, chapters, title: chTitle }) => {

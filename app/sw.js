@@ -1,7 +1,7 @@
 // Service worker: caches the app so it opens and reads fully offline.
 // VERSION is rewritten by tools/stamp_sw.py from a hash of the app files; a new
 // value makes the iPad download the new app version on its next online launch.
-const VERSION = "625912e3763e";
+const VERSION = "8b2e0a2d732e";
 const CACHE = `manga-reader-${VERSION}`;
 const FILES = [
   "./",
