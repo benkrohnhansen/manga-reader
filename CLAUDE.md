@@ -58,6 +58,45 @@ to the App Store.
   a ⇄ button in the tutor header moves it to the other side (remember the choice).
   See the canvas "voice" page.
 
+## Decisions made (2026-11-30)
+
+- **Study** (second header tab: `Library | Study`, the inactive one faded; first called
+  "Page Study", renamed to just "Study"):
+  per-chapter word lists to prepare a chapter before reading it. Lists are made by Claude
+  from the chapter's OCR text (one streamed request per chapter, queued; setting
+  `vocabModel`, default Opus) or imported as a vocab file (`format: "manga-reader-vocab"`).
+  Skip JLPT N5 words, but lean towards including more; dictionary forms; 3–7 accepted
+  English meanings each.
+- **Game "Gravity"** (`js/gravity.js`): several pixel-art asteroids (retro, white glow)
+  carrying the word with furigana always on; type an English meaning. Lenient matching
+  (`vocab.matches`: case, "to/a/the", plurals/-ing, small typos, any listed meaning) plus an
+  "I was right" button. **Right on the first try = known for good** (global across chapters,
+  key `ja|reading`); known words are left out of later games. Played mostly on the laptop
+  and phone (on-screen keyboard), so the field sits above the keyboard.
+- **Learn** (`js/learn.js`, next to Play): flashcards, word + furigana, tap/Space for the
+  meaning; swipe right / → = know it, left / ← = not yet; then rounds of only the "not yet"
+  words until all are known. "Know it" in round 1 marks the word known (like a first-try
+  answer in the game); later rounds don't. Z / ↶ undoes.
+- **Sync between iPad, laptop and phone**: a sync file (Settings → Sync), moved by
+  iCloud Drive / AirDrop; loading merges record by record (newer wins; deleted lists are
+  tombstones). Carries word lists, known words, reading positions, translations — not
+  manga pages, settings or the API key. Automatic sync (e.g. a private GitHub Gist) is a
+  possible later step, not decided.
+- **Kanji explorer** (`js/kanji.js`): a "Kanji" button on reader word/line cards (the kanji
+  words in a line card are tappable too), on Learn cards (key K) and in the word list.
+  Shows the word's breakdown, then per kanji: meanings, on/kun, JLPT, strokes, parts
+  (radical / meaning / sound), a short origin or marked "Memory aid", simple words, and
+  words from the learner's own Study lists. Any kanji shown can be tapped to go deeper (←
+  back). Made on the fly by Claude (setting `kanjiModel`, default Opus, effort low), one
+  request per word; answers kept in localStorage (`manga-reader:kanji`), not synced.
+- **The page mic talks to the tutor** (replaces the Japanese page mic): tap it (or M) and the
+  tutor opens and listens in English (en-US) until tapped again; the words go into the
+  tutor's box and are sent on stop. Japanese now comes from tapping the page or typing in
+  the tutor's box (word / line cards).
+- **Learn session size**: "Words" picker in the Learn header (All / 10 / 20 / 30 / 50,
+  setting `learnSize`, default All). A session is a random pick of the words still to learn;
+  "Next N" (or Enter) takes words not seen yet this visit.
+
 ## Plan / status
 
 1. Pack script (`downloader/pack.py`). **Done.**
@@ -100,15 +139,26 @@ to the App Store.
    "About 「…」:" draft from Ask tutor; stopping it sends); the box starts at two lines,
    grows to `--tu-max` (min(240px, 34vh)), then scrolls with a thin scrollbar; M is the
    tutor's English mic while the tutor is open.
-7. Next: chapter summaries for story memory; a real-API and real-iPad test; hosting.
+7. Study (2026-11-30): `js/vocab.js` (lists, known words, matching, furigana, sync
+   files), `js/study.js` (tab, word list, "Make word lists" queue), `js/gravity.js` (game),
+   `js/learn.js` (flashcards);
+   DB v3 stores `vocab` and `known`. Hand-made sample list for One Piece ch. 70
+   (`vocab/one-piece-070.json`, 157 words). **Done** (headless test `tools/test/study.mjs`;
+   list generation tested with a mocked API only).
+8. Kanji explorer (2026-11-30): **Done** (mocked API; checks in `tools/test/study.mjs`).
+9. Next: chapter summaries for story memory; a real-API and real-iPad test.
 
-Not yet done: hosting (GitHub Pages workflow is written, no repo exists yet).
+Hosting: **live on GitHub Pages** at https://benkrohnhansen.github.io/manga-reader/ (repo
+`benkrohnhansen/manga-reader`, `main`; `.github/workflows/pages.yml` deploys every push, so a
+push reaches the iPad and phone on their next online launch).
 
 ## Layout
 
 - `downloader/` — `pack.py`: chapter folders -> CBZ files (Python, stdlib only)
 - `library/` — packed CBZs (local data, keep out of git)
-- `app/` — the PWA (`js/`: db, zip, importer, reader, translator, tutor, voice, ui, claude, settings, main)
+- `app/` — the PWA (`js/`: db, zip, importer, reader, translator, tutor, voice, ui, claude, settings, main,
+  vocab, study, gravity, learn, kanji)
+- `vocab/` — Study vocab files (`tools/vocab/ch070.py` writes the chapter 70 one)
 - `tools/vendor-build/` — bundles the Anthropic SDK; `tools/test/` — headless-Chrome e2e
   test (`node e2e.mjs <fixtures> [shots]`); `tools/stamp_sw.py` — SW cache version
 - Bump the service-worker cache by running `tools/stamp_sw.py` after changing app files

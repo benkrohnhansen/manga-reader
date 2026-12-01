@@ -7,9 +7,14 @@
 //   progress     { seriesId, chapter, page, updatedAt }                     key: seriesId
 //   translations { id, seriesId, chapter, page, input, result, model, ... } key: id (auto)
 //   ocr          { w, h, blocks: [{ box, v, lines }] }                     key: [seriesId, number, index]
+//   vocab        { seriesId, seriesTitle, chapter, title, words, updatedAt } key: [seriesId, chapter]
+//   known        { key, ja, reading, known, at, right, wrong }              key: key ("ja|reading")
+//
+// vocab and known need no manga on the device: they come from a vocab file or a sync
+// file too, so a phone or laptop can play Study without the pages.
 
 const DB_NAME = "manga-reader";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 let dbPromise = null;
 
@@ -29,6 +34,10 @@ export function openDB() {
         tr.createIndex("bySeries", "seriesId");
       }
       if (e.oldVersion < 2) db.createObjectStore("ocr"); // text found on each page (mokuro)
+      if (e.oldVersion < 3) {
+        db.createObjectStore("vocab", { keyPath: ["seriesId", "chapter"] }); // Study word lists
+        db.createObjectStore("known", { keyPath: "key" });                    // words the learner knows
+      }
     };
     req.onsuccess = () => {
       const db = req.result;
@@ -103,6 +112,34 @@ export const addTranslation = (t) =>
 export const getPageTranslations = (seriesId, chapter, page) =>
   tx("translations", "readonly", (s) => promisify(s.translations.index("byPage").getAll([seriesId, chapter, page])));
 export const getAllTranslations = () => tx("translations", "readonly", (s) => promisify(s.translations.getAll()));
+
+export const putTranslations = (items) =>
+  tx("translations", "readwrite", (s) => { for (const t of items) s.translations.put(t); });
+
+// ---- study: word lists and known words ----
+// A deleted list stays as a tombstone ({ deleted: true }) so a sync doesn't bring it back.
+export const getAllVocab = ({ withDeleted = false } = {}) =>
+  tx("vocab", "readonly", (s) => promisify(s.vocab.getAll())).then((all) => (withDeleted ? all : all.filter((v) => !v.deleted)));
+export const getVocab = (seriesId, chapter) =>
+  tx("vocab", "readonly", (s) => promisify(s.vocab.get([seriesId, chapter]))).then((v) => (v && !v.deleted ? v : null));
+export const putVocab = (lists) => tx("vocab", "readwrite", (s) => { for (const v of [lists].flat()) s.vocab.put(v); });
+export const deleteVocab = (seriesId, chapters) => tx("vocab", "readwrite", (s) => {
+  for (const chapter of chapters) s.vocab.put({ seriesId, chapter, deleted: true, words: [], updatedAt: Date.now() });
+});
+export const getAllKnown = () => tx("known", "readonly", (s) => promisify(s.known.getAll()));
+export const putKnown = (records) => tx("known", "readwrite", (s) => { for (const r of [records].flat()) s.known.put(r); });
+export const putProgressRaw = (items) => tx("progress", "readwrite", (s) => { for (const p of items) s.progress.put(p); });
+
+/** OCR of every page of a chapter, in page order (null for pages without). */
+export const getChapterOcr = (seriesId, number) =>
+  tx("ocr", "readonly", (s) => {
+    const range = chapterPagesRange(seriesId, number);
+    return Promise.all([promisify(s.ocr.getAll(range)), promisify(s.ocr.getAllKeys(range))]).then(([vals, keys]) => {
+      const out = [];
+      keys.forEach((k, i) => { out[k[2]] = vals[i]; });
+      return Array.from(out, (o) => o ?? null);
+    });
+  });
 
 // ---- delete a whole series (pages, OCR, chapters, progress; translations are kept) ----
 export const deleteSeries = (seriesId) =>

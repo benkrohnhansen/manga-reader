@@ -1,11 +1,13 @@
 // Voice-first translation on the page.
 //
-// One faint mic in the bottom-right corner. Tap it and it listens (Japanese) until it is
-// tapped again; the screen edge glows and the words appear faintly next to it. Then:
+// One faint mic in the bottom-right corner: it talks to the tutor (English). Tap it and the
+// tutor opens and listens until it is tapped again; the screen edge glows, the words appear
+// in the tutor's box and are sent when it stops. Japanese typed into the tutor's box is
+// translated here instead:
 //   one Japanese word  -> word card
 //   a Japanese phrase  -> line card
-//   English            -> the tutor opens with the question already asked
-// Typed Japanese from the tutor's text box goes through the same path. With OCR, tapping a
+//   English            -> the tutor, with the question asked
+// With OCR, tapping a
 // word on the page gives a word card for it (in the context of its bubble), and "Whole
 // line" on that card translates the bubble. Cards for something on the page sit next to
 // it. Every translation is saved per page in IndexedDB.
@@ -14,9 +16,9 @@ import * as db from "./db.js";
 import * as settings from "./settings.js";
 import { MODELS } from "./settings.js";
 import { translate, TranslateError } from "./claude.js";
-import { Listener } from "./voice.js";
 import { el, ja } from "./ui.js";
 import { blockText, isTextBlock, pageTranscript, locate, words } from "./pagetext.js";
+import { openKanji, hasKanji } from "./kanji.js";
 
 /** One Japanese word (maybe with a particle), not a phrase: uses the word model. */
 const isOneWord = (s) => hasJapanese(s) && s.length <= 8 && words(s).filter((w) => w.word && !/^[はがをにのとでへもねよ]$/.test(w.text)).length === 1;
@@ -24,8 +26,6 @@ const isOneWord = (s) => hasJapanese(s) && s.length <= 8 && words(s).filter((w) 
 const $ = (id) => document.getElementById(id);
 const modelLabel = (id) => MODELS.find((m) => id?.startsWith(m.id))?.label ?? id;
 
-/** Plainly English: at least two Latin-letter words and no Japanese script. */
-export const looksEnglish = (s) => !/[぀-ヿ㐀-鿿]/.test(s) && (s.match(/[A-Za-z]{2,}/g) || []).length >= 2;
 export const hasJapanese = (s) => /[぀-ヿ㐀-鿿]/.test(s);
 
 export class Translator {
@@ -52,15 +52,8 @@ export class Translator {
     this.onSelection = null; // set by the reader: redraw the highlight
     this.anchorRect = null;  // set by the reader: () => DOMRect of the highlight, or null
 
-    this.listener = new Listener({
-      lang: "ja-JP",
-      onState: (on) => this.setListening(on),
-      onText: (t) => { this.pillText.textContent = t.length > 32 ? `…${t.slice(-32)}` : t; },
-      onDone: (t) => this.heard(t),
-      onCancel: () => { this.pill.hidden = true; },
-      onError: (m) => this.toast(m),
-    });
     this.mic.addEventListener("click", () => this.toggleMic());
+    this.tutor.onListening = (on) => this.setListening(on);
     document.addEventListener("pointerdown", (e) => {
       // Tapping elsewhere on the page puts the card away.
       if (!this.cardEl.hidden && !e.target.closest("#pcard, #page-mic, #tutor")) this.hideCard();
@@ -91,37 +84,18 @@ export class Translator {
 
   // ---------------------------------------------------------------- mic
 
+  /** The page mic talks to the tutor: open it and listen (English), or stop and send. */
   toggleMic() {
-    this.listener.toggle();
+    this.tutor.toggleMic();
   }
 
+  /** The tutor's mic went on or off: glow the screen edge and light the page mic. */
   setListening(on) {
     this.root.classList.toggle("listening", on);
     this.mic.classList.toggle("on", on);
-    this.mic.setAttribute("aria-label", on ? "Stop listening (M)" : "Talk (M)");
+    this.mic.setAttribute("aria-label", on ? "Stop talking to the tutor (M)" : "Talk to the tutor (M)");
     this.mic.setAttribute("aria-pressed", String(on));
-    if (on) {
-      this.hideCard();
-      this.pill.hidden = false;
-      this.pill.classList.remove("working");
-      this.pillLabel.textContent = "Listening";
-      this.pillHint.textContent = "tap to stop · esc cancels";
-      this.pillText.textContent = "";
-    }
-  }
-
-  heard(text) {
-    if (!text) {
-      this.pill.hidden = true;
-      this.toast("Didn't catch anything");
-      return;
-    }
-    if (looksEnglish(text)) {
-      this.pill.hidden = true;
-      this.tutor.ask(text, { spoken: true });
-      return;
-    }
-    this.run(text, { spoken: true });
+    if (on) this.hideCard();
   }
 
   // ---------------------------------------------------------------- translate
@@ -131,7 +105,6 @@ export class Translator {
   /** A whole text block: show its saved translation, or translate it. */
   async translateBlock({ page, index, block }) {
     if (!this.ctx) return;
-    this.listener.stop();
     const text = blockText(block);
     if (!text) return;
     const sel = { page, index, start: null, end: null };
@@ -144,7 +117,6 @@ export class Translator {
   /** A word tapped in a text block ({ text, start, end } from wordAt). */
   async translateWord({ page, index, block, word }) {
     if (!this.ctx) return;
-    this.listener.stop();
     const line = blockText(block);
     const sel = { page, index, start: word.start, end: word.end };
     this.setSelection(sel);
@@ -327,6 +299,10 @@ export class Translator {
     const r = item.result;
     const isWord = r.kind === "word" || (!r.kind && (r.words || []).length === 1);
     const w = (r.words || [])[0];
+    // For the kanji explorer: the word itself, or the line's words that have kanji.
+    const kanjiWords = isWord
+      ? [{ ja: r.japanese || item.input, reading: (w && (w.word === r.japanese || !r.hiragana) ? w.reading : r.hiragana) || "", meaning: r.translation }]
+      : (r.words || []).filter((x) => hasKanji(x.word)).map((x) => ({ ja: x.word, reading: x.reading, meaning: x.meaning }));
     const body = isWord
       ? [
           el("div", { class: "pc-head" },
@@ -343,7 +319,10 @@ export class Translator {
           (r.words || []).length > 1 ? el("div", { class: "pc-rule" }) : null,
           (r.words || []).length > 1
             ? el("div", { class: "pc-words" }, r.words.map((x) =>
-                el("div", { class: "pc-w", title: [x.reading, x.dictionary_form !== x.word ? `← ${x.dictionary_form}` : "", x.note].filter(Boolean).join(" · ") },
+                el(hasKanji(x.word) ? "button" : "div", {
+                  class: `pc-w${hasKanji(x.word) ? " kx-able" : ""}`, type: hasKanji(x.word) ? "button" : null,
+                  title: [x.reading, x.dictionary_form !== x.word ? `← ${x.dictionary_form}` : "", x.note, hasKanji(x.word) ? "Tap to explore its kanji" : ""].filter(Boolean).join(" · "),
+                  onclick: hasKanji(x.word) ? () => openKanji(kanjiWords, kanjiWords.findIndex((k) => k.ja === x.word)) : null },
                   el("span", { lang: "ja" }, x.word), el("small", {}, x.meaning))))
             : null,
         ];
@@ -372,11 +351,15 @@ export class Translator {
       this.tutor.openWithDraft(`About 「${r.japanese || item.input}」: `);
     });
 
+    const kanjiBtn = kanjiWords.some((k) => hasKanji(k.ja))
+      ? el("button", { class: "pc-btn", type: "button", title: "Explore the kanji: parts, meanings, related words", onclick: () => openKanji(kanjiWords) }, "Kanji")
+      : null;
+
     this.cardEl.className = isWord ? "pcard word" : "pcard line";
     this.cardEl.replaceChildren(...[
       this.label(item), this.closeBtn(), ...body,
       note ? el("div", { class: "pc-note" }, note) : null,
-      el("div", { class: "pc-actions" }, ...[explain, whole, askBtn].filter(Boolean)),
+      el("div", { class: "pc-actions" }, ...[explain, whole, kanjiBtn, askBtn].filter(Boolean)),
       el("div", { class: "pc-foot" }, `${modelLabel(item.model)}${item.usage ? ` · ${item.usage.input + item.usage.output} tokens` : ""}`),
     ].filter(Boolean));
     this.cardEl.hidden = false;

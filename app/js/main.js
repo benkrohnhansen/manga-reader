@@ -7,11 +7,15 @@ import { Translator } from "./translator.js";
 import { Tutor } from "./tutor.js";
 import { cancelListening } from "./voice.js";
 import * as usage from "./usage.js";
+import * as vocab from "./vocab.js";
+import { Study } from "./study.js";
+import { Gravity } from "./gravity.js";
+import { Learn } from "./learn.js";
 
 const APP_VERSION = "0.2.0";
 const $ = (id) => document.getElementById(id);
 
-const MODEL_SELECTS = [["set-model-word", "wordModel"], ["set-model", "model"], ["set-model-tutor", "tutorModel"]];
+const MODEL_SELECTS = [["set-model-word", "wordModel"], ["set-model", "model"], ["set-model-tutor", "tutorModel"], ["set-model-vocab", "vocabModel"], ["set-model-kanji", "kanjiModel"]];
 
 function applyCardSize() {
   document.documentElement.style.setProperty("--cs", String(settings.get("cardSize")));
@@ -25,6 +29,19 @@ tutor.translator = translator;
 const reader = new Reader({ translator, tutor });
 translator.onToast = tutor.onToast = (t) => reader.toast(t);
 
+let toastTimer = 0;
+function toast(text) {
+  const t = $("app-toast");
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 2600 + 30 * text.length);
+}
+const study = new Study({ toast });
+const gravity = new Gravity({ toast });
+const learn = new Learn();
+window.mangaReader = { study, gravity, learn, translator }; // for the headless tests
+
 // Escape cancels dictation (page mic or tutor mic) without sending anything. Runs first,
 // so it doesn't also close a card or leave the tutor's text box.
 document.addEventListener("keydown", (e) => {
@@ -37,16 +54,24 @@ document.addEventListener("keydown", (e) => {
 
 // ---------------------------------------------------------------- routing
 
-const views = ["library", "chapters", "reader", "settings"];
+const views = ["library", "study", "words", "learn", "play", "chapters", "reader", "settings"];
+let shownView = null;
 
 function showView(name) {
+  // Library <-> Study: the tab words cross-fade (the newly chosen one brightens).
+  const tabSwitch = (shownView === "library" && name === "study") || (shownView === "study" && name === "library");
   for (const v of views) $(`view-${v}`).hidden = v !== name;
+  $(`view-${name}`).classList.toggle("tab-in", tabSwitch);
+  shownView = name;
 }
+
+const chapterList = (s) => String(s || "").split(",").map(Number).filter(Number.isFinite);
 
 async function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   const [view, id, chapter, page] = parts;
-  if (view !== "read") { reader.close(); translator.listener.stop(); tutor.listener.stop(); }
+  if (view !== "read") { reader.close(); tutor.listener.stop(); }
+  if (view !== "play") gravity.close();
 
   if (view === "read" && id) {
     showView("reader");
@@ -57,6 +82,18 @@ async function route() {
   } else if (view === "series" && id) {
     showView("chapters");
     await renderChapters(id);
+  } else if (view === "study") {
+    showView("study");
+    await study.renderHome();
+  } else if (view === "words" && id) {
+    showView("words");
+    await study.openWords(id, chapterList(chapter));
+  } else if (view === "learn" && id) {
+    showView("learn");
+    await learn.open(id, chapterList(chapter));
+  } else if (view === "play" && id) {
+    showView("play");
+    await gravity.open(id, chapterList(chapter));
   } else if (view === "settings") {
     showView("settings");
     await renderSettings();
@@ -250,7 +287,7 @@ function renderUsage() {
     );
   };
   table($("usage-models"), "Model", Object.entries(data.models).map(([id, b]) => [usage.label(id), b]).sort((a, b) => b[1].cost - a[1].cost));
-  const USES = { word: "Words", line: "Lines", tutor: "Tutor + Explain" };
+  const USES = { word: "Words", line: "Lines", tutor: "Tutor + Explain", vocab: "Word lists", kanji: "Kanji explorer" };
   table($("usage-uses"), "Used for", Object.entries(data.uses).map(([k, b]) => [USES[k] ?? k, b]));
   $("usage-since").textContent = `Counting since ${new Date(data.since).toLocaleDateString()}.`;
 }
@@ -334,6 +371,22 @@ $("set-layout").addEventListener("change", (e) => settings.set({ layout: e.targe
 $("set-offset").addEventListener("change", (e) => settings.set({ offset: e.target.checked }));
 $("set-send-page").addEventListener("change", (e) => settings.set({ sendPage: e.target.checked }));
 $("set-tap-text").addEventListener("change", (e) => { settings.set({ tapText: e.target.checked }); reader.drawOcr(); });
+
+$("sync-save").addEventListener("click", async () => {
+  const stamp = new Date().toISOString().slice(0, 16).replace("T", "-").replace(":", "");
+  vocab.download(await vocab.syncFile(), `manga-reader-sync-${stamp}.json`);
+  $("sync-status").textContent = "Saved. Load it on your other devices.";
+});
+$("sync-load").addEventListener("change", async (e) => {
+  const [file] = e.target.files;
+  e.target.value = "";
+  if (!file) return;
+  try {
+    $("sync-status").textContent = await vocab.importFile(file);
+  } catch (err) {
+    $("sync-status").textContent = err.message || String(err);
+  }
+});
 
 $("export-history").addEventListener("click", async () => {
   const items = await db.getAllTranslations();

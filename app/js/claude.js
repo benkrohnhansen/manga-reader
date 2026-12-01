@@ -227,3 +227,186 @@ export async function tutor({ messages, onText, signal }) {
     cutOff: message.stop_reason === "max_tokens",
   };
 }
+
+// ---------------------------------------------------------------- study: chapter vocab
+
+const VOCAB_SYSTEM = `You make vocabulary lists that help an English-speaking learner of Japanese prepare to read a manga chapter in the original Japanese. They study the list in a game where they see the word (kanji with its reading) and type an English meaning, so the list must be accurate and generous with accepted answers.
+
+You get the chapter's text as read by OCR, page by page, one speech bubble per line. OCR slips (a wrong kanji, a dropped kana, garbled sound effects and big title lettering); work out what the page really says.
+
+Which words:
+- Every noun, verb, adjective and adverb worth learning, plus useful set expressions (腹をくくる, 手を出す) and grammar words that carry meaning (くせに, はず, たとえ). Lean towards including more: the learner enjoys getting words right, and words they already know get marked as known after one correct answer.
+- Leave out the most basic JLPT N5 words (する, 行く, 見る, 人, 今, 大きい, これ, 何 …), character names and place names, pure sound effects, interjections, and the author's notes or reader Q&A pages.
+- One entry per word, in dictionary form (殺す for ブッ殺してやる, 恐い for 恐ェ), written the usual way (kanji where a dictionary would use them, even if the page uses kana or katakana; みかん may stay in kana). Don't list the same word twice.
+
+For each word:
+- "reading": hiragana.
+- "meanings": 3 to 7 short English answers a learner might type, best first: synonyms, the sense used on this page, and other common senses. Plain words without "to" (verbs as "run", "be surprised"); no explanations in the answers.
+- "pos": noun, verb, i-adjective, na-adjective, adverb, expression, grammar, pronoun … ("noun / suru-verb" where that fits).
+- "page": the 0-based page number given in the text where it first appears.
+- "example": that bubble's text, OCR fixed.
+- "note": a short note when the page uses it in a slangy, dialect or contracted form, or the meaning here is unusual; otherwise "".
+
+List the words in the order they appear in the chapter.`;
+
+const VOCAB_SCHEMA = {
+  type: "object",
+  properties: {
+    words: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          ja: { type: "string" },
+          reading: { type: "string" },
+          meanings: { type: "array", items: { type: "string" } },
+          pos: { type: "string" },
+          page: { type: "integer" },
+          example: { type: "string" },
+          note: { type: "string" },
+        },
+        required: ["ja", "reading", "meanings", "pos", "page", "example", "note"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["words"],
+  additionalProperties: false,
+};
+
+/**
+ * Make a chapter's word list from its OCR text.
+ * @param {object} args
+ * @param {string} args.seriesTitle
+ * @param {string} args.chapterTitle
+ * @param {Array<string[]>} args.pages  bubble texts per page (index = page)
+ * @param {AbortSignal} [args.signal]
+ * @returns {Promise<{ words: object[], model: string }>}
+ */
+export async function chapterVocab({ seriesTitle, chapterTitle, pages, signal }) {
+  checkReady();
+  const text = pages.map((lines, i) => (lines.length ? `Page ${i}:\n${lines.map((l) => `- ${l}`).join("\n")}` : "")).filter(Boolean).join("\n\n");
+  if (!text) throw new TranslateError("This chapter has no OCR text, so there's nothing to make a word list from.");
+  const request = withFallback({
+    model: settings.get("vocabModel"),
+    max_tokens: 64000,
+    system: VOCAB_SYSTEM,
+    messages: [{ role: "user", content: `${seriesTitle}, ${chapterTitle}. The chapter's text (OCR):\n\n${text}` }],
+    output_config: { format: betaJSONSchemaOutputFormat(VOCAB_SCHEMA), effort: "medium" },
+  });
+  let message;
+  try {
+    // Streamed: a long list takes a minute or two, longer than a plain request should wait.
+    message = await client().beta.messages.stream(request, { signal }).finalMessage();
+  } catch (err) {
+    throw friendlyError(err);
+  }
+  usage.record(message.model, message.usage, "vocab");
+  if (message.stop_reason === "refusal") throw new TranslateError("Claude declined to make this word list.");
+  if (message.stop_reason === "max_tokens") throw new TranslateError("The word list was cut off. Try again.");
+  let out = message.parsed_output;
+  if (!out) {
+    try { out = JSON.parse(message.content.filter((b) => b.type === "text").map((b) => b.text).join("")); } catch {}
+  }
+  if (!Array.isArray(out?.words)) throw new TranslateError("Claude's word list couldn't be read. Try again.");
+  return { words: out.words, model: message.model };
+}
+
+// ---------------------------------------------------------------- kanji explorer
+
+const KANJI_SYSTEM = `You help an English-speaking learner of Japanese, who reads manga in the original, dig into kanji: to see the parts a kanji is built from, connect them to its meaning, and link it to words they already know. They often recognise one part of a kanji, or one kanji in a word, and want to build on that.
+
+For each kanji asked about:
+- "meanings": 1 to 4 core English keywords, the main one first.
+- "on": on'yomi in katakana; "kun": kun'yomi in hiragana, okurigana after a dot (た.べる). Most common first, at most 4 each; [] if none.
+- "strokes": stroke count. "jlpt": the JLPT level usually given for it ("N5" to "N1"), or "" if it is beyond the lists.
+- "parts": how it splits on sight, top level first: 1 to 4 parts. Write each part as the character a learner would look up: a variant radical as itself (氵, 扌, 亻, 艹, 辶, 忄) with its full form in "name" ("water (氵, from 水)"). "meaning" in a few words. "role": "meaning" if it gives the meaning, "sound" if it gives the on'yomi, "shape" if it is only a form. Mark the one dictionary (Kangxi) radical with "radical": true. A kanji that does not split (木, 人, 山) has itself as its only part, as a pictograph.
+- "story": one or two sentences linking the parts to the meaning. Give the real origin when it is known and helps memory; otherwise a memory aid, starting with "Memory aid:". Never present a made-up origin as fact.
+- "words": 4 to 6 common, simple words using it, easy ones first (N5 to N3 where they exist), showing its different readings: "ja", "reading" in hiragana, short "meaning".
+
+If a word is given, "word" explains in one or two sentences how its kanji build its meaning, and which reading each uses there. Otherwise "word" is "".
+
+Keep it short and accurate: this is a quick look-up while studying.`;
+
+const KANJI_SCHEMA = {
+  type: "object",
+  properties: {
+    word: { type: "string" },
+    kanji: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          char: { type: "string" },
+          meanings: { type: "array", items: { type: "string" } },
+          on: { type: "array", items: { type: "string" } },
+          kun: { type: "array", items: { type: "string" } },
+          strokes: { type: "integer" },
+          jlpt: { type: "string" },
+          parts: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                part: { type: "string" },
+                name: { type: "string" },
+                meaning: { type: "string" },
+                role: { type: "string", enum: ["meaning", "sound", "shape"] },
+                radical: { type: "boolean" },
+              },
+              required: ["part", "name", "meaning", "role", "radical"],
+              additionalProperties: false,
+            },
+          },
+          story: { type: "string" },
+          words: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { ja: { type: "string" }, reading: { type: "string" }, meaning: { type: "string" } },
+              required: ["ja", "reading", "meaning"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["char", "meanings", "on", "kun", "strokes", "jlpt", "parts", "story", "words"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["word", "kanji"],
+  additionalProperties: false,
+};
+
+/**
+ * Explain kanji (and, if given, how they make up a word).
+ * @param {object} args
+ * @param {string[]} args.chars  kanji to explain (may be empty when only the word is needed)
+ * @param {{ja:string, reading?:string, meaning?:string}|null} [args.word]
+ * @returns {Promise<{ word: string, kanji: object[], model: string, usage: object }>}
+ */
+export async function kanjiInfo({ chars, word = null }) {
+  checkReady();
+  const ask = [];
+  if (word) ask.push(`Word: ${word.ja}${word.reading ? ` (${word.reading})` : ""}${word.meaning ? `, "${word.meaning}"` : ""}.`);
+  ask.push(chars.length ? `Kanji: ${chars.join(" ")}` : "Kanji: none (all already explained); just explain the word.");
+  const request = withFallback({
+    model: settings.get("kanjiModel"),
+    max_tokens: 16000,
+    system: KANJI_SYSTEM,
+    messages: [{ role: "user", content: ask.join("\n") }],
+    output_config: { format: betaJSONSchemaOutputFormat(KANJI_SCHEMA), effort: "low" },
+  });
+  let response;
+  try {
+    response = await client().beta.messages.parse(request);
+  } catch (err) {
+    throw friendlyError(err);
+  }
+  usage.record(response.model, response.usage, "kanji");
+  if (response.stop_reason === "refusal") throw new TranslateError("Claude declined to answer this.");
+  if (response.stop_reason === "max_tokens") throw new TranslateError("The answer was cut off. Try again.");
+  const out = response.parsed_output;
+  if (!out || !Array.isArray(out.kanji)) throw new TranslateError("Claude's answer couldn't be read. Try again.");
+  return { ...out, model: response.model, usage: { input: response.usage.input_tokens, output: response.usage.output_tokens } };
+}

@@ -19,7 +19,9 @@
   <!-- Library -->
   <section id="view-library" class="view" hidden>
     <header class="bar">
-      <h1>Library</h1>
+      <nav class="tabs" aria-label="Sections">
+        <a class="tab on" href="#/" aria-current="page">Library</a><i class="tab-rule"></i><a class="tab" href="#/study">Study</a>
+      </nav>
       <div class="bar-actions">
         <label class="btn primary" title="Import CBZ / ZIP files">
           Import
@@ -37,6 +39,118 @@
           You can select several files at once.</p>
       </div>
     </main>
+  </section>
+
+  <!-- Study: word lists per chapter -->
+  <section id="view-study" class="view" hidden>
+    <header class="bar">
+      <nav class="tabs" aria-label="Sections">
+        <a class="tab" href="#/">Library</a><i class="tab-rule"></i><a class="tab on" href="#/study" aria-current="page">Study</a>
+      </nav>
+      <div class="bar-actions">
+        <label class="btn" title="Load a vocab file or a sync file">
+          Import
+          <input id="study-import" type="file" multiple hidden>
+        </label>
+        <a class="btn icon" href="#/settings" aria-label="Settings">⚙︎</a>
+      </div>
+    </header>
+    <main class="scroll study">
+      <div id="study-series"></div>
+      <div id="study-empty" class="empty" hidden>
+        <p class="big">No word lists yet</p>
+        <p>Make a chapter's word list from its page text (open a series below, or import manga with OCR first),
+          or <b>Import</b> a vocab file. Words you answer right on the first try are marked known and
+          don't come back.</p>
+      </div>
+    </main>
+    <div id="study-actions" class="study-actions" hidden>
+      <span id="study-sel" class="muted"></span>
+      <button id="study-clear" class="btn" type="button">Clear</button>
+      <button id="study-words" class="btn" type="button">Word list</button>
+      <button id="study-learn" class="btn" type="button">Learn</button>
+      <button id="study-play" class="btn primary" type="button">Play</button>
+    </div>
+  </section>
+
+  <!-- Study: one chapter's words -->
+  <section id="view-words" class="view" hidden>
+    <header class="bar">
+      <a class="btn icon" href="#/study" aria-label="Back">‹</a>
+      <h1 id="words-title"></h1>
+      <div class="bar-actions">
+        <button id="words-learn" class="btn" type="button">Learn</button>
+        <button id="words-play" class="btn primary" type="button">Play</button>
+      </div>
+    </header>
+    <main class="scroll study">
+      <div class="words-tools">
+        <div class="seg" role="group" aria-label="Show">
+          <button type="button" data-filter="learn" class="on">To learn</button>
+          <button type="button" data-filter="known">Known</button>
+          <button type="button" data-filter="all">All</button>
+        </div>
+        <span id="words-count" class="muted small"></span>
+        <span class="spacer"></span>
+        <button id="words-export" class="btn" type="button">Export</button>
+        <button id="words-delete" class="btn danger" type="button">Delete</button>
+      </div>
+      <ol id="words-list" class="words-list"></ol>
+    </main>
+  </section>
+
+  <!-- Study: flashcards, swipe right = I know it, left = not yet; rounds repeat the "not yet" ones -->
+  <section id="view-learn" class="view learn" hidden>
+    <header class="bar">
+      <a class="btn icon" href="#/study" aria-label="Back">‹</a>
+      <h1 id="learn-title"></h1>
+      <div class="bar-actions">
+        <span id="learn-count" class="learn-count"></span>
+        <label class="learn-size" title="How many words one session takes from the list">
+          <span>Words</span>
+          <select id="learn-size">
+            <option value="0">All</option>
+            <option value="10">10</option>
+            <option value="20">20</option>
+            <option value="30">30</option>
+            <option value="50">50</option>
+          </select>
+        </label>
+        <button id="learn-undo" class="btn icon" type="button" aria-label="Undo" title="Undo (Z)" disabled>↶</button>
+      </div>
+    </header>
+    <div class="learn-progress"><i id="learn-bar"></i></div>
+    <main class="learn-stage">
+      <div class="learn-hint left" aria-hidden="true">Not yet</div>
+      <div class="learn-hint right" aria-hidden="true">Know it</div>
+      <div id="learn-deck" class="learn-deck"></div>
+    </main>
+    <footer class="learn-foot">
+      <button id="learn-no" class="btn" type="button"><span aria-hidden="true">←</span> Not yet</button>
+      <button id="learn-flip" class="btn" type="button">Show meaning</button>
+      <button id="learn-yes" class="btn primary" type="button">Know it <span aria-hidden="true">→</span></button>
+    </footer>
+  </section>
+
+  <!-- Study: the falling-words game -->
+  <section id="view-play" class="view play" hidden>
+    <div class="play-field">
+      <canvas id="play-canvas"></canvas>
+      <div class="play-hud">
+        <a class="btn icon" href="#/study" aria-label="Quit">‹</a>
+        <span id="play-score" class="hud-num">0</span>
+        <span id="play-level" class="hud-label">LV 1</span>
+        <span class="spacer"></span>
+        <span id="play-left" class="hud-label"></span>
+        <span id="play-lives" class="hud-lives" aria-label="Lives"></span>
+        <button id="play-pause" class="btn icon" type="button" aria-label="Pause">Ⅱ</button>
+      </div>
+      <div id="play-overlay" class="play-overlay" hidden></div>
+    </div>
+    <form id="play-form" class="play-input" autocomplete="off">
+      <input id="play-answer" type="text" enterkeyhint="send" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Type the meaning">
+      <button id="play-right" class="btn" type="button" hidden>I was right</button>
+    </form>
   </section>
 
   <!-- Chapter list -->
@@ -81,7 +195,7 @@
         <span class="lp-text" lang="ja"></span>
         <span class="lp-hint">tap to stop</span>
       </div>
-      <button id="page-mic" class="mic page-mic" type="button" aria-label="Talk (M)" aria-pressed="false" aria-keyshortcuts="M" title="Talk (M)">
+      <button id="page-mic" class="mic page-mic" type="button" aria-label="Talk to the tutor (M)" aria-pressed="false" aria-keyshortcuts="M" title="Talk to the tutor (M)">
         <svg width="14" height="17" viewBox="0 0 16 18" fill="none" aria-hidden="true"><rect x="5" y="1" width="6" height="10" rx="3" stroke="currentColor" stroke-width="1.4"/><path d="M2 8a6 6 0 0 0 12 0M8 14v3" stroke="currentColor" stroke-width="1.4"/></svg>
       </button>
       <div id="pcard" class="pcard" role="dialog" aria-label="Translation" hidden></div>
@@ -150,6 +264,16 @@
           <small class="muted">A word is a quick lookup, so Haiku is plenty and nearly instant. Explanations
             and the tutor need the most understanding of the story, so a bigger model pays off there.</small>
         </label>
+        <label class="field">
+          <span>Model for Study word lists</span>
+          <select id="set-model-vocab" class="model-select"></select>
+          <small class="muted">A chapter's list is one request: roughly 20–30¢ with Opus, half that with Sonnet.</small>
+        </label>
+        <label class="field">
+          <span>Model for the kanji explorer</span>
+          <select id="set-model-kanji" class="model-select"></select>
+          <small class="muted">About 1–3¢ a word with Opus. Answers are saved on this device, so each kanji is asked about once.</small>
+        </label>
         <label class="check"><input id="set-send-page" type="checkbox"> Send the page image with translations (better context, slower, costs more)</label>
         <p class="muted small">The tutor always gets the pages on screen with the first question about them, so it can see who is speaking.</p>
         <div class="row"><button id="set-save" class="btn primary" type="button">Save</button><span id="set-saved" class="muted small" hidden>Saved</span></div>
@@ -205,6 +329,19 @@
       </div>
 
       <div class="card">
+        <h2>Sync between devices</h2>
+        <p class="muted small">Carries word lists, known words, reading positions and saved translations to your
+          other devices (manga pages stay where they are). Save a sync file here, put it in iCloud Drive or
+          AirDrop it, then load it on the other device. Loading merges: nothing is lost, the newer change wins,
+          and devices can sync in any order.</p>
+        <div class="row">
+          <button id="sync-save" class="btn primary" type="button">Save sync file</button>
+          <label class="btn">Load sync file<input id="sync-load" type="file" hidden></label>
+        </div>
+        <p id="sync-status" class="muted small"></p>
+      </div>
+
+      <div class="card">
         <h2>Translation history</h2>
         <p class="muted small">Everything you translate is saved on this device. Export it as a backup.</p>
         <button id="export-history" class="btn" type="button">Export as JSON</button>
@@ -222,6 +359,30 @@
   </div>
 
   <!-- Import progress -->
+  <!-- Study: pick chapters to make word lists for -->
+  <div id="make-sheet" class="sheet" hidden>
+    <div class="sheet-panel">
+      <header class="bar">
+        <h1>Make word lists</h1>
+        <div class="bar-actions"><button id="make-close" class="btn icon" type="button" aria-label="Close">×</button></div>
+      </header>
+      <div class="make-range">
+        <span class="label">Chapters</span>
+        <input id="make-from" type="text" inputmode="numeric" aria-label="From chapter">
+        <span class="muted">to</span>
+        <input id="make-to" type="text" inputmode="numeric" aria-label="To chapter">
+        <button id="make-range" class="btn" type="button">Select</button>
+      </div>
+      <ol id="make-list" class="make-list scroll"></ol>
+      <div class="make-foot">
+        <p id="make-note" class="muted small"></p>
+        <button id="make-go" class="btn primary" type="button" disabled>Make lists</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="app-toast" class="toast app-toast" role="status" hidden></div>
+
   <div id="busy" class="busy" hidden>
     <div class="busy-card">
       <p id="busy-title"></p>

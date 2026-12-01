@@ -35,19 +35,25 @@ from the Home Screen icon (that version keeps its storage permanently and works 
   wider than tall, e.g. landscape), *1 page* and *2 pages*. With
   two pages, **Offset** shows each chapter's first page (the title page) alone and pairs the
   rest 2–3, 4–5…, like a printed volume; turn it off to pair 1–2, 3–4…. Keyboard: ←/→ turn
-  pages, **D** cycles the layout, **O** toggles the offset, **M** the mic (the tutor's English one while the tutor is open), **T** the tutor.
-- **Talk** (the faint mic, bottom right): tap it and speak; it keeps listening until you tap it
-  again, with the screen edge glowing and your words shown faintly. Say one Japanese word and
-  a word card appears; say a line and you get a line card (translation, literal translation,
-  the words, a grammar note). Say something in English and the tutor opens with your
-  question. **Explain** on a card asks the tutor about the line in context. Every translation
-  is saved per page; Settings → Export saves them all as JSON. **Esc** cancels what you're
-  saying without sending it (either mic).
+  pages, **D** cycles the layout, **O** toggles the offset, **M** talks to the tutor, **T** the tutor.
+- **Talk** (the faint mic, bottom right, or **M**): talk to the tutor in English. The tutor
+  opens and listens until you tap again, with the screen edge glowing and your words written
+  into its box; stopping sends the question. **Esc** cancels without sending. Japanese typed
+  into the tutor's box gets a word card (one word) or a line card (translation, literal
+  translation, the words, a grammar note). **Explain** on a card asks the tutor about the
+  line in context. Every translation is saved per page; Settings → Export saves them all as
+  JSON.
 - **Tap a word on the page** for a word card next to it, with its meaning in that bubble;
   **Whole line** on the card translates the whole bubble (CBZs packed with OCR: `pack.py`
   embeds the mokuro JSON from `ocr/<chapter>/<page>.json`). The card sits beside the
   bubble, never on it; anything translated before opens its saved card without a new
   request. Settings → Reading → Card size scales the cards (80% by default).
+- **Kanji** (on word and line cards, Learn cards, key **K** in Learn, and the Study word
+  list): explore a word's kanji: meanings, readings, the parts each is built from (radical,
+  meaning and sound parts), how they connect, simple words that use it, and words in your
+  own word lists that share it. Tap any kanji shown to go deeper; ← goes back. Claude
+  explains each kanji once (Settings → model for the kanji explorer); answers are saved on
+  the device.
 - **Models** (Settings): one for single words (Haiku by default: quick and cheap), one for
   lines and bubbles (Opus), one for the tutor and Explain (Opus).
 - **Tutor** (toolbar button, or **T**): a panel over the page, on the left by default; ⇄ moves
@@ -83,3 +89,6 @@ python3 -m http.server 8000 -d app      # then open http://localhost:8000
   `lib/one-piece/One Piece 0001-0002.cbz` and `One Piece 0003.cbz` (from
   `pack.py --chapters 1-3 --per-file 2 --out <dir>/lib`) and a plain `Test Manga.zip` with
   folders `Ch 7` (3 images) and `Ch 8` (2 images).
+  Study (word lists, Learn, the game, sync): `node study.mjs ../../vocab/one-piece-070.json <fixtures dir> [screenshot dir]`.
+- `vocab/`: Study vocab files to import in the app (`one-piece-070.json`, made by
+  `tools/vocab/ch070.py`).

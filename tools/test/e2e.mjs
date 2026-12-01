@@ -67,23 +67,24 @@ await page.evaluateOnNewDocument(() => {
 
 // ---- mock the Claude API ----
 let apiRequests = [];
+// Made-up sentence (no lines from the manga in the repo).
 const MOCK_RESULT = {
   kind: "line",
   question: "",
-  japanese: "海賊王に おれはなる!!!",
+  japanese: "明日 おれは 山に 登る!!!",
   correction: "",
-  translation: "I'm gonna be King of the Pirates!!!",
-  literal: "Pirate King, I will become!!!",
-  hiragana: "かいぞくおうに おれは なる!!!",
-  romaji: "Kaizoku-ō ni ore wa naru!!!",
+  translation: "Tomorrow I'm climbing the mountain!!!",
+  literal: "Tomorrow, I, to the mountain, climb!!!",
+  hiragana: "あした おれは やまに のぼる!!!",
+  romaji: "Ashita ore wa yama ni noboru!!!",
   words: [
-    { word: "海賊王", reading: "かいぞくおう", dictionary_form: "海賊王", meaning: "King of the Pirates", part_of_speech: "noun", note: "" },
-    { word: "に", reading: "に", dictionary_form: "に", meaning: "(become) …", part_of_speech: "particle", note: "marks the result of なる" },
+    { word: "明日", reading: "あした", dictionary_form: "明日", meaning: "tomorrow", part_of_speech: "noun", note: "" },
     { word: "おれ", reading: "おれ", dictionary_form: "おれ", meaning: "I, me (rough, masculine)", part_of_speech: "pronoun", note: "" },
     { word: "は", reading: "わ", dictionary_form: "は", meaning: "topic marker", part_of_speech: "particle", note: "" },
-    { word: "なる", reading: "なる", dictionary_form: "なる", meaning: "to become", part_of_speech: "verb", note: "plain non-past; here a declaration of intent" },
+    { word: "山", reading: "やま", dictionary_form: "山", meaning: "mountain", part_of_speech: "noun", note: "" },
+    { word: "登る", reading: "のぼる", dictionary_form: "登る", meaning: "to climb", part_of_speech: "verb", note: "plain non-past; here a declaration of intent" },
   ],
-  notes: ["The object comes first for emphasis: 海賊王に is moved before おれは."],
+  notes: ["The time word 明日 comes first, before the topic おれは."],
 };
 const MOCK_WORD = {
   kind: "word", question: "", japanese: "沈む", correction: "", translation: "to sink; to go down", literal: "",
@@ -91,7 +92,6 @@ const MOCK_WORD = {
   words: [{ word: "沈む", reading: "しずむ", dictionary_form: "沈む", meaning: "to sink", part_of_speech: "verb (godan)", note: "plain form" }],
   notes: [],
 };
-const MOCK_ENGLISH = { ...MOCK_WORD, kind: "english", question: "What is this?", japanese: "", translation: "", hiragana: "", romaji: "", words: [] };
 let nextResult = MOCK_RESULT;
 const TUTOR_TEXT = ["**もう** here means ", "“it's too late now”.\n\n- one\n- two"];
 const sse = (model) => [
@@ -260,21 +260,10 @@ try {
   const say = (t) => page.evaluate((t) => window.__sr.say(t), t);
   const lastReq = () => apiRequests.at(-1);
 
-  // one Japanese word -> word card
-  await page.click("#page-mic");
-  ok(await page.$eval("#view-reader", (e) => e.classList.contains("listening")), "mic tap starts listening at once (edge glow on)");
-  ok(await visible("#listen-pill") && (await text(".lp-label")) === "Listening", "faint 'Listening' pill next to the mic");
-  await say("しずむ");
-  ok((await text(".lp-text")) === "しずむ", "live transcript shown while talking");
-  await page.evaluate(() => window.__sr.silence());
-  await sleep(400);
-  ok(await page.$eval("#view-reader", (e) => e.classList.contains("listening")) && (await page.evaluate(() => window.__sr.instances.length)) === 2,
-    "a pause doesn't stop listening (a new session starts)");
-  ok((await text(".lp-text")) === "しずむ", "text from before the pause is kept");
-  await shot("06-listening");
+  // one Japanese word (typed) -> word card
+  const translate = (t) => page.evaluate((t) => window.mangaReader.translator.run(t), t);
   nextResult = MOCK_WORD;
-  await page.click("#page-mic");
-  ok(!(await page.$eval("#view-reader", (e) => e.classList.contains("listening"))), "tapping the mic again stops listening");
+  translate("しずむ");
   await page.waitForSelector(".pcard.word:not([hidden]) .pc-word", { timeout: 15000 });
   ok((await text(".pc-word")) === "沈む" && (await text(".pc-en")) === MOCK_WORD.translation, "one word -> word card");
   let req = apiRequests[0];
@@ -286,31 +275,41 @@ try {
     ok(req.body.output_config?.format?.type === "json_schema" && req.body.output_config?.effort === "low", "structured output + low effort");
     ok(req.body.output_config.format.schema.properties.kind?.enum?.join() === "word,line,english", "schema asks Claude what kind of input it is");
     const content = req.body.messages[0].content;
-    ok(content.length === 1 && content[0].text.includes("Spoken (speech recognition; if it matches a line on the page, use that line):\nしずむ") && content[0].text.includes("One Piece, Chapter 3, page 2"),
-      "prompt has what was heard and the page context, no image by default");
+    ok(content.length === 1 && content[0].text.includes("Typed:\nしずむ") && content[0].text.includes("One Piece, Chapter 3, page 2"),
+      "prompt has the word and the page context, no image by default");
   }
   await shot("07-word-card");
 
   // a phrase -> line card
   nextResult = MOCK_RESULT;
-  await page.click("#page-mic");
-  ok(await page.$eval("#pcard", (e) => e.hidden), "the card goes away when listening starts");
-  await say("海賊王におれはなる");
-  await page.click("#page-mic");
+  translate("明日おれは山に登る");
   await page.waitForSelector(".pcard.line:not([hidden]) .pc-line", { timeout: 15000 });
   ok((await text(".pc-en")).includes(MOCK_RESULT.translation) && (await page.$$(".pc-w")).length === 5, "phrase -> line card with the words");
+  ok(await page.$$eval(".pcard .pc-btn", (b) => b.some((x) => x.textContent === "Kanji")) && (await page.$$(".pc-w.kx-able")).length >= 2,
+    "line card: Kanji button, and its kanji words open the explorer");
   ok(apiRequests[1].body.messages[0].content[0].text.includes("沈む → to sink; to go down"), "earlier lines on the page go along as context");
   ok(apiRequests[1].body.model === "claude-opus-5-5" && apiRequests[1].body.fallbacks === "default" &&
     (apiRequests[1].headers["anthropic-beta"] || "").includes("server-side-fallback-2026-07-01"), "a line uses the line model, Opus, with fallbacks");
   await shot("08-line-card");
 
-  // English -> tutor opens on the left with the question asked
+  // the page mic talks to the tutor: it opens on the left and listens in English
   const before = apiRequests.length;
   await page.click("#page-mic");
-  await say("what does mou mean here");
+  ok(await visible("#tutor") && await page.$eval("#tutor", (e) => e.classList.contains("listening")), "page mic opens the tutor, listening at once");
+  ok(await page.$eval("#view-reader", (e) => e.classList.contains("listening")) && await page.$eval("#page-mic", (e) => e.classList.contains("on")), "screen edge glows, page mic lit");
+  ok(await page.$eval("#pcard", (e) => e.hidden), "the card goes away when listening starts");
+  ok(await page.evaluate(() => window.__sr.instances.at(-1).lang) === "en-US", "it listens in English");
+  await say("what does mou mean");
+  await page.evaluate(() => window.__sr.silence());
+  await sleep(400);
+  ok(await page.$eval("#tutor", (e) => e.classList.contains("listening")), "a pause doesn't stop listening");
+  await say("here");
+  ok((await page.$eval("#tu-text", (e) => e.value)) === "what does mou mean here", "what is said is written into the tutor's box, across the pause");
+  await shot("06-listening");
   await page.click("#page-mic");
+  ok(!(await page.$eval("#view-reader", (e) => e.classList.contains("listening"))), "tapping the page mic again stops listening");
   await page.waitForSelector("#tutor:not([hidden]) .tu-a:not(.pending)", { timeout: 15000 });
-  ok(apiRequests.length === before + 1, "plain English skips translation and goes straight to the tutor");
+  ok(apiRequests.length === before + 1, "the question goes straight to the tutor (no translation)");
   const tu = await page.$eval("#tutor", (e) => { const r = e.getBoundingClientRect(); return { side: e.dataset.side, left: r.left, w: r.width, h: r.height }; });
   ok(tu.side === "left" && tu.left === 0 && tu.h === 820, `tutor opens on the left by default (${JSON.stringify(tu)})`);
   ok((await text(".tu-q .bubble")) === "what does mou mean here" && (await text(".tu-q .meta")) === "spoken", "spoken question shown in the tutor");
@@ -322,20 +321,18 @@ try {
   ok(req.body.system.includes("tutor") && req.body.fallbacks === "default", "tutor system prompt + fallback");
   const tcontent = req.body.messages[0].content;
   ok(tcontent[0].type === "image" && tcontent.at(-1).text.includes("(Spoken, English speech recognition) what does mou mean here"), "tutor gets the page image and the spoken question");
-  ok(tcontent.at(-1).text.includes("海賊王に おれはなる!!!") && tcontent.at(-1).text.includes("Chapter 3, page 2"), "tutor gets the lines translated on this page");
+  ok(tcontent.at(-1).text.includes("明日 おれは 山に 登る!!!") && tcontent.at(-1).text.includes("Chapter 3, page 2"), "tutor gets the lines translated on this page");
   await shot("09-tutor-left");
 
-  // English through the Japanese recogniser -> Claude says "english" -> tutor
-  nextResult = MOCK_ENGLISH;
+  // a follow-up through the page mic, with the tutor open
   await page.click("#page-mic");
   ok(await page.$eval("#view-reader", (e) => e.classList.contains("listening")), "page mic still works with the tutor open on the left");
-  await say("ワットイズディス");
+  await say("what is this");
   await page.click("#page-mic");
   await page.waitForFunction(() => document.querySelectorAll(".tu-a:not(.pending)").length === 2, { timeout: 15000 });
   req = lastReq();
-  ok(req.body.messages.length === 3 && req.body.messages[2].content.at(-1).text.includes("What is this?"), "katakana-English goes to the tutor as the reconstructed question");
+  ok(req.body.messages.length === 3 && req.body.messages[2].content.at(-1).text.includes("what is this"), "the follow-up joins the conversation");
   ok(req.body.messages[2].content.every((b) => b.type !== "image") && req.body.messages[0].content[0].type === "image", "page image not re-sent for the same page");
-  ok((await page.$$eval(".tu-q .meta", (m) => m.map((x) => x.textContent))).at(-1).includes("ワットイズディス"), "shows what the mic heard");
 
   // swap sides
   await page.click("#tu-swap");
@@ -360,7 +357,7 @@ try {
   await page.waitForSelector(".pcard.line:not([hidden])", { timeout: 15000 });
   ok(!lastReq().body.stream && lastReq().body.messages[0].content.at(-1).text.includes("Typed:\nルフィ"), "typed Japanese goes to translation, not the tutor");
   ok(await page.$eval("#pcard", (e) => e.classList.contains("at-left")), "card sits on the left while the tutor is on the right");
-  ok(lastReq().body.messages[0].content.at(-1).text.includes("I'm gonna be King of the Pirates"), "earlier lines on the page are sent as context");
+  ok(lastReq().body.messages[0].content.at(-1).text.includes("Tomorrow I'm climbing the mountain"), "earlier lines on the page are sent as context");
 
   // Explain -> tutor
   await page.click(".pc-btn.strong");
@@ -391,21 +388,21 @@ try {
   await page.click("#tu-swap");
   await page.click("#tu-close");
   ok(!(await visible("#tutor")), "✕ closes the tutor");
-  await page.keyboard.press("m");
-  ok(await page.$eval("#view-reader", (e) => e.classList.contains("listening")), "M starts the mic");
-  await page.keyboard.press("m");
-  await sleep(100);
-  ok(!(await page.$eval("#view-reader", (e) => e.classList.contains("listening"))) && !(await visible("#listen-pill")), "M again stops it (nothing heard: no request)");
-
-  // Escape cancels dictation: nothing is sent
   let n0 = apiRequests.length;
   await page.keyboard.press("m");
-  await say("かいぞく");
-  ok((await text("#listen-pill .lp-text")) === "かいぞく", "pill shows what is heard");
+  ok(await visible("#tutor") && await page.$eval("#view-reader", (e) => e.classList.contains("listening")), "M opens the tutor and listens");
+  await page.keyboard.press("m");
+  await sleep(100);
+  ok(!(await page.$eval("#view-reader", (e) => e.classList.contains("listening"))) && apiRequests.length === n0, "M again stops it (nothing heard: no request)");
+  await page.click("#tu-close");
+
+  // Escape cancels dictation: nothing is sent
+  await page.keyboard.press("m");
+  await say("what is a kaizoku");
   await page.keyboard.press("Escape");
   await sleep(300);
-  ok(apiRequests.length === n0 && !(await visible("#listen-pill")) && !(await page.$eval("#view-reader", (e) => e.classList.contains("listening"))),
-    "Esc cancels the page mic without translating");
+  ok(apiRequests.length === n0 && (await page.$eval("#tu-text", (e) => e.value)) === "" && !(await page.$eval("#view-reader", (e) => e.classList.contains("listening"))),
+    "Esc cancels the page mic without sending");
   await page.keyboard.press("t");
   await page.waitForFunction(() => document.activeElement?.id === "tu-text");
   await page.click("#tu-mic");
@@ -429,6 +426,7 @@ try {
   ok(/Tapped word on the page, in the speech bubble 「.+」/.test(wordPrompt) && wordPrompt.includes("Text on these pages, read by OCR"),
     "tapping a word sends the word with its bubble and the page's text");
   ok((await text(".pc-label")).startsWith("On the page · in") && (await text("#page-label")) === label0, "word card says where it is from; the page didn't turn");
+  ok(await page.$$eval(".pcard .pc-btn", (b) => b.some((x) => x.textContent === "Kanji")), "word card has a Kanji button");
   const geo = await page.evaluate(() => {
     const ws = document.querySelectorAll("#ocr-layer .ow").length;
     const b = document.querySelector("#ocr-layer .ob.has-word").getBoundingClientRect();
@@ -481,8 +479,8 @@ try {
   const h0 = await page.$eval("#tu-text", (e) => e.offsetHeight);
   await page.$eval("#tu-text", (e) => e.blur());
   await page.keyboard.press("m");
-  ok(await page.$eval("#tutor", (e) => e.classList.contains("listening")) && !(await page.$eval("#view-reader", (e) => e.classList.contains("listening"))),
-    "M with the tutor open starts the tutor's mic, not the page's");
+  ok(await page.$eval("#tutor", (e) => e.classList.contains("listening")) && (await page.$eval("#view-reader", (e) => e.classList.contains("listening"))),
+    "M with the tutor open starts the tutor's mic (the one mic)");
   await say("why is the verb at the end here");
   ok((await page.$eval("#tu-text", (e) => e.value)) === `${draft}why is the verb at the end here`, "dictation is added after the draft");
   await say("why is the verb at the end here ".repeat(14).trim());
@@ -507,9 +505,8 @@ try {
   await setSettings({ model: "claude-haiku-5-5", sendPage: true });
   await page.reload({ waitUntil: "networkidle0" });
   await page.waitForFunction(() => document.getElementById("page-a").naturalWidth > 0);
-  await page.click("#page-mic");
-  await say("テスト");
-  await page.click("#page-mic");
+  nextResult = MOCK_RESULT;
+  translate("テストです");
   await page.waitForSelector(".pcard:not([hidden]) .pc-line", { timeout: 15000 });
   req = lastReq();
   ok(req.body.model === "claude-haiku-5-5" && !("fallbacks" in req.body), "Haiku request has no fallbacks");

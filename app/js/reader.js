@@ -503,8 +503,7 @@ export class Reader {
       else if (e.key === "t" || e.key === "T") { e.preventDefault(); this.tutor.focusInput(); }
       else if (e.key === "m" || e.key === "M") {
         e.preventDefault();
-        // With the tutor open, M is its (English) mic; otherwise the page's (Japanese) one.
-        this.tutor.isOpen ? this.tutor.listener.toggle() : this.translator.toggleMic();
+        this.tutor.toggleMic(); // talk to the tutor (opens it)
       }
       else if (e.key === "Escape") this.translator.hideCard();
     });

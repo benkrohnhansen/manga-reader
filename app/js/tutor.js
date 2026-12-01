@@ -59,6 +59,7 @@ export class Tutor {
         this.micBtn.setAttribute("aria-pressed", String(on));
         if (on) this.draftBefore = this.text.value.replace(/\s+$/, " ").trimStart();
         this.updateButtons();
+        this.onListening?.(on);
       },
       // Dictation goes after whatever is already in the box (e.g. the "About 「…」:" draft).
       onText: (t) => {
@@ -95,6 +96,12 @@ export class Tutor {
     this.toggleBtn.classList.remove("on");
     this.text.blur();
     this.translator?.placeCard();
+  }
+
+  /** The page mic and M: open the tutor and listen, or stop (which sends what was said). */
+  toggleMic() {
+    if (!this.listener.listening) this.open();
+    this.listener.toggle();
   }
 
   /** T hotkey and the Tutor button: open (if needed) and put the cursor in the text box. */
