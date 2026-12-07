@@ -48,6 +48,7 @@ export class Study {
     for (const b of document.querySelectorAll("#view-words .seg button")) {
       b.addEventListener("click", () => { this.filter = b.dataset.filter; this.renderWords(); });
     }
+    $("words-reset").addEventListener("click", () => this.resetKnownCurrent());
     $("words-export").addEventListener("click", () => this.exportCurrent());
     $("words-delete").addEventListener("click", () => this.deleteCurrent());
 
@@ -297,6 +298,7 @@ export class Study {
     }
     const knownN = all.filter(({ w }) => vocab.isKnown(known, w)).length;
     $("words-count").textContent = `${all.length - knownN} to learn · ${knownN} known`;
+    $("words-reset").disabled = knownN === 0;
     const shown = all.filter(({ w }) => this.filter === "all" || (this.filter === "known") === vocab.isKnown(known, w));
 
     $("words-list").replaceChildren(...shown.map(({ w, chapter }) => {
@@ -330,6 +332,20 @@ export class Study {
     if (!lists.length) return;
     const span = lists.length === 1 ? String(lists[0].chapter).padStart(3, "0") : `${lists[0].chapter}-${lists.at(-1).chapter}`;
     vocab.download(vocab.vocabFile(lists), `${seriesId}-${span}-vocab.json`);
+  }
+
+  /** Un-know every known word of the open chapter(s), so Learn and Play take them all again. */
+  async resetKnownCurrent() {
+    const { seriesId, chapters } = this.current;
+    const [lists, known] = await Promise.all([Promise.all(chapters.map((c) => db.getVocab(seriesId, c))), vocab.knownMap()]);
+    const words = new Map();
+    for (const l of lists.filter(Boolean)) for (const w of l.words) if (vocab.isKnown(known, w)) words.set(vocab.wordKey(w), w);
+    if (!words.size) return;
+    const chs = `chapter${chapters.length > 1 ? "s" : ""} ${chapters.join(", ")}`;
+    if (!confirm(`Reset ${words.size} known word${words.size === 1 ? "" : "s"} in ${chs}, so you can study them all again?\n\nKnown words count across chapters, so these words also show as "to learn" in other chapters that have them.`)) return;
+    await vocab.setKnown([...words.values()], false);
+    this.filter = "learn";
+    await this.renderWords();
   }
 
   async deleteCurrent() {

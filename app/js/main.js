@@ -52,6 +52,14 @@ document.addEventListener("keydown", (e) => {
   }
 }, true);
 
+// A presentation remote's "hold back" button sends Shift+F5 then Cmd/Win+Option+P (start
+// slideshow). Never let F5 reload the app; the views may still use it (Learn: undo).
+let f5At = 0;
+document.addEventListener("keydown", (e) => {
+  if (e.key === "F5") { e.preventDefault(); f5At = performance.now(); }
+  else if (e.metaKey && e.altKey && (e.key === "p" || e.key === "π" || e.code === "KeyP") && performance.now() - f5At < 500) e.preventDefault();
+}, true);
+
 // ---------------------------------------------------------------- routing
 
 const views = ["library", "study", "words", "learn", "play", "chapters", "reader", "settings"];

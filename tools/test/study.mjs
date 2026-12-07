@@ -231,6 +231,20 @@ await page.waitForFunction(() => /Synced|up to date/.test(document.querySelector
 const knownA = await page.evaluate(async () => (await (await import("/js/db.js")).getAllKnown()).filter((k) => k.known).length);
 ok(knownA === 1, "un-marking on B reaches A after sync");
 
+// Reset known: every known word of the chapter becomes "to learn" again
+await page.goto(`${ORIGIN}/#/words/one-piece/70`);
+await page.waitForSelector("#view-words:not([hidden]) .wl");
+await page.evaluate(async () => {
+  const db = await import("/js/db.js"), vocab = await import("/js/vocab.js");
+  await vocab.setKnown((await db.getVocab("one-piece", 70)).words.slice(0, 5), true);
+});
+await page.click('#view-words .seg button[data-filter="all"]');
+await page.waitForFunction(() => /\b[1-9]\d* known/.test(document.querySelector("#words-count").textContent) && !document.querySelector("#words-reset").disabled);
+await page.click("#words-reset");
+await page.waitForFunction(() => / 0 known/.test(document.querySelector("#words-count").textContent));
+ok(await page.evaluate(async () => (await (await import("/js/db.js")).getAllKnown()).filter((k) => k.known).length === 0), "Reset known clears the chapter's known words");
+ok(await page.evaluate(() => document.querySelector("#words-reset").disabled), "Reset known is disabled when nothing is known");
+
 // Delete the list on A; syncing B's older copy back must not resurrect it
 await page.goto(`${ORIGIN}/#/words/one-piece/70`);
 await page.waitForSelector("#view-words:not([hidden]) .wl");
@@ -319,6 +333,25 @@ const D = await launch();
   await P.keyboard.press("z");
   await sleep(100);
   ok(await knownN() === 3 && /Round 3/.test(await P.$eval("#learn-count", (e) => e.textContent)), "undo from the end goes back to the last card");
+  // presentation remote: forward = ArrowDown, back = ArrowUp, hold back = Shift+F5 then Cmd+Alt+P
+  await P.evaluate(() => { window.__noReload = 1; });
+  const isOpen = () => P.$eval(".lc:not(.behind)", (e) => e.classList.contains("open"));
+  await P.keyboard.press("ArrowDown");
+  ok(await isOpen(), "remote forward shows the meaning");
+  await P.keyboard.press("ArrowDown");
+  await sleep(350);
+  ok(await P.$eval(".lc-msg", (e) => /You know them all/.test(e.textContent)), "remote forward again = know it");
+  await P.keyboard.down("Shift"); await P.keyboard.press("F5"); await P.keyboard.up("Shift");
+  await P.keyboard.down("Alt"); await P.keyboard.down("Meta"); await P.keyboard.press("p"); await P.keyboard.up("Meta"); await P.keyboard.up("Alt");
+  await sleep(300);
+  ok(await P.evaluate(() => window.__noReload === 1), "Shift+F5 doesn't reload the app");
+  ok(/Round 3/.test(await P.$eval("#learn-count", (e) => e.textContent)) && !(await isOpen()), "remote hold-back = undo");
+  await P.keyboard.press("ArrowUp");
+  await sleep(350);
+  ok(await P.$eval(".lc-msg", (e) => /Round 3 done/.test(e.textContent)), "remote back = not yet");
+  await P.keyboard.press("ArrowDown");
+  await sleep(100);
+  ok(/Round 4 · 1 \/ 1/.test(await P.$eval("#learn-count", (e) => e.textContent)), "remote forward starts the next round");
   await P.setViewport({ width: 390, height: 760, hasTouch: true, isMobile: true });
   await sleep(200);
   await shot(P, "15-learn-phone");

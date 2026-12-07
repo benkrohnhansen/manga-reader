@@ -496,8 +496,8 @@ export class Reader {
       if (e.metaKey || e.ctrlKey || e.altKey) return; // leave browser shortcuts alone
       const forward = this.rtl ? "ArrowLeft" : "ArrowRight";
       const back = this.rtl ? "ArrowRight" : "ArrowLeft";
-      if (e.key === forward || e.key === " " || e.key === "PageDown") { e.preventDefault(); this.next(); }
-      else if (e.key === back || e.key === "PageUp") { e.preventDefault(); this.prev(); }
+      if (e.key === forward || e.key === " " || e.key === "PageDown" || (e.key === "ArrowDown" && !this.zoomed)) { e.preventDefault(); this.next(); }
+      else if (e.key === back || e.key === "PageUp" || (e.key === "ArrowUp" && !this.zoomed)) { e.preventDefault(); this.prev(); }
       else if (e.key === "d" || e.key === "D") this.cycleLayout();
       else if ((e.key === "o" || e.key === "O") && this.twoUp) this.toggleOffset();
       else if (e.key === "t" || e.key === "T") { e.preventDefault(); this.tutor.focusInput(); }

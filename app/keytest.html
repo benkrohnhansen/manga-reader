@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Key test</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; background: #0a0a0b; color: #f4f4f5; font: 15px/1.4 -apple-system, system-ui, sans-serif; }
+  main { padding: 16px; max-width: 900px; margin: 0 auto; }
+  h1 { font: 400 22px ui-serif, Georgia, serif; margin: 0 0 6px; }
+  p { color: rgba(255,255,255,.6); margin: 4px 0; }
+  .row { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; align-items: center; }
+  button, input { font: inherit; color: inherit; background: transparent; border: 1px solid rgba(255,255,255,.5); padding: 6px 12px; }
+  input { width: 14em; }
+  #now { font: 600 28px ui-monospace, monospace; padding: 14px; border: 1px solid rgba(255,255,255,.3); min-height: 1.4em; }
+  #log { font: 13px/1.5 ui-monospace, monospace; white-space: pre; overflow: auto; height: 55vh; border-top: 1px solid rgba(255,255,255,.2); margin-top: 12px; padding-top: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Remote / key test</h1>
+  <p>Press each button on the remote: once, twice quickly, and held for about 2 seconds. Leave a pause between buttons and type its name in the box first (optional) so the log says which is which.</p>
+  <div class="row">
+    <input id="label" placeholder="button name, e.g. forward" autocomplete="off">
+    <button id="mark" type="button">Mark</button>
+    <button id="copy" type="button">Copy log</button>
+    <button id="clear" type="button">Clear</button>
+  </div>
+  <div id="now">press a button…</div>
+  <div id="log"></div>
+</main>
+<script>
+// Logs every keyboard, mouse, wheel and focus event with timings, so we can learn what a
+// presentation remote (or any device) sends to this browser. Keys are not acted on: the
+// default action is blocked (e.g. F5 would reload, Esc would leave fullscreen).
+const log = document.getElementById("log"), now = document.getElementById("now"), label = document.getElementById("label");
+const lines = [];
+const t0 = performance.now();
+let last = 0;
+const down = new Map();
+const add = (s) => {
+  const t = performance.now();
+  const line = `${((t - t0) / 1000).toFixed(3).padStart(8)}s  +${String(Math.round(t - last)).padStart(5)}ms  ${s}`;
+  last = t;
+  lines.push(line);
+  log.textContent = lines.slice().reverse().join("\n");
+};
+add(`start · ${navigator.userAgent}`);
+const mods = (e) => ["ctrl", "shift", "alt", "meta"].filter((m) => e[m + "Key"]).join("+");
+const fromLabel = (e) => e.target === label;
+
+for (const type of ["keydown", "keyup"]) {
+  window.addEventListener(type, (e) => {
+    if (fromLabel(e)) return; // typing a name in the box
+    const id = e.code || e.key;
+    let held = "";
+    if (type === "keydown" && !e.repeat) down.set(id, performance.now());
+    if (type === "keyup" && down.has(id)) { held = ` held=${Math.round(performance.now() - down.get(id))}ms`; down.delete(id); }
+    add(`${type.padEnd(7)} key=${JSON.stringify(e.key)} code=${JSON.stringify(e.code)} keyCode=${e.keyCode}${e.repeat ? " REPEAT" : ""}${mods(e) ? " mods=" + mods(e) : ""}${held}`);
+    if (type === "keydown") now.textContent = `${mods(e) ? mods(e) + " + " : ""}${e.key}  (${e.code})${e.repeat ? " · repeat" : ""}`;
+    if (!(e.ctrlKey && e.key === "c")) e.preventDefault();
+  }, true);
+}
+for (const type of ["mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu"]) {
+  window.addEventListener(type, (e) => {
+    if (e.target.closest?.("button, input")) return;
+    add(`${type.padEnd(7)} button=${e.button} x=${e.clientX} y=${e.clientY}`);
+    if (type === "contextmenu") e.preventDefault();
+  }, true);
+}
+let moves = 0, moveTimer = 0;
+window.addEventListener("pointermove", (e) => {
+  moves++;
+  clearTimeout(moveTimer);
+  moveTimer = setTimeout(() => { add(`pointermove ×${moves} (type=${e.pointerType}) last at x=${e.clientX} y=${e.clientY}`); moves = 0; }, 300);
+}, true);
+window.addEventListener("wheel", (e) => add(`wheel   dx=${e.deltaX} dy=${e.deltaY} mode=${e.deltaMode}`), { capture: true, passive: true });
+window.addEventListener("blur", () => add("window blur (focus left the page)"));
+window.addEventListener("focus", () => add("window focus"));
+document.addEventListener("visibilitychange", () => add(`visibility ${document.visibilityState}`));
+document.addEventListener("fullscreenchange", () => add(`fullscreen ${!!document.fullscreenElement}`));
+
+const mark = () => { add(`==== ${label.value || "next button"} ====`); label.value = ""; label.blur(); };
+document.getElementById("mark").onclick = mark;
+label.addEventListener("keydown", (e) => { if (e.key === "Enter") mark(); });
+document.getElementById("clear").onclick = () => { lines.length = 0; log.textContent = ""; };
+document.getElementById("copy").onclick = async () => {
+  const text = lines.join("\n");
+  try { await navigator.clipboard.writeText(text); add("(copied)"); }
+  catch { const ta = document.createElement("textarea"); ta.value = text; document.body.append(ta); ta.select(); document.execCommand("copy"); ta.remove(); add("(copied)"); }
+};
+window.keyLog = lines; // for reading from the console
+</script>
+</body>
+</html>

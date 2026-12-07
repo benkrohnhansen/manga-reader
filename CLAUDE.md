@@ -97,6 +97,32 @@ to the App Store.
   setting `learnSize`, default All). A session is a random pick of the words still to learn;
   "Next N" (or Enter) takes words not seen yet this visit.
 
+## Decisions made (2026-12-04)
+
+- **Reset known** (word-list view, next to Export): un-marks every known word of the open
+  chapter(s) so Learn / Play take them all again. Known words are global (`ja|reading`), so
+  those words also become "to learn" in other chapters; the confirm says so. Syncs like any
+  un-marking (newer `at` wins).
+
+## Decisions made (2026-12-06)
+
+- **Presentation remote** (Lenovo Laser Rechargeable Presentation Remote, USB dongle, HID
+  17ef:61ad). Measured in Chrome on Linux with `app/keytest.html` (logs every key/mouse
+  event): forward = `ArrowDown`, back = `ArrowUp` (keyup ~5 ms after keydown; a double
+  press is just two presses ~170 ms apart), **hold back** = `Shift+F5` then
+  `Alt+Meta+P`; hold forward sends nothing; laser sends no keys. Learn: forward shows the
+  meaning, forward again = know it, back = not yet, F5 (hold back) = undo, forward
+  continues on the round/done screens. Reader: ArrowDown/Up turn pages when not zoomed.
+  `main.js` blocks F5 app-wide (Shift+F5 would hard-reload). iPad Safari not yet tested.
+- **Phone layout** (the user also uses an iPhone 13 mini, 375x812 CSS px). Check layouts
+  with `node tools/test/phone.mjs <vocab file> [shots dir]`: renders each view (library,
+  study, word list, Learn, Play, settings) at 375x812, 812x375, 320x568, 1180x820 and
+  1440x900 and fails on sideways scrolling, controls outside the screen or their box,
+  overlapping buttons, and button text that is cut off or wraps. Design rule: phone fixes go
+  in `@media (max-width: 520px)` blocks so the iPad and laptop stay as they are; buttons
+  never wrap their text (`.btn` is `nowrap`), so give them room (full-width bars, flex: 1
+  rows, drop decorations like the ← → arrows) instead.
+
 ## Plan / status
 
 1. Pack script (`downloader/pack.py`). **Done.**
@@ -160,6 +186,6 @@ push reaches the iPad and phone on their next online launch).
   vocab, study, gravity, learn, kanji)
 - `vocab/` — Study vocab files (`tools/vocab/ch070.py` writes the chapter 70 one)
 - `tools/vendor-build/` — bundles the Anthropic SDK; `tools/test/` — headless-Chrome e2e
-  test (`node e2e.mjs <fixtures> [shots]`); `tools/stamp_sw.py` — SW cache version
+  test (`node e2e.mjs <fixtures> [shots]`), `phone.mjs` (layout check on phone sizes); `tools/stamp_sw.py` — SW cache version
 - Bump the service-worker cache by running `tools/stamp_sw.py` after changing app files
   (the Pages workflow does this); add new app files to the `FILES` list in `app/sw.js`.

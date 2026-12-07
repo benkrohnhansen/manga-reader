@@ -5,6 +5,8 @@
 // A word you know in round 1 is marked known for good, like a first-try answer in the game.
 // Knowing it in a later round counts as practice only (play the game to prove it).
 // Z (or ↶) undoes the last card, including its known mark.
+// A presentation remote works too: forward shows the meaning, forward again = know it,
+// back = not yet, hold back = undo.
 //
 // "Words" in the header limits a session to 10/20/30/50 words (setting learnSize), picked at
 // random from the words still to learn; "Next" then takes words not seen yet this visit.
@@ -39,11 +41,18 @@ export class Learn {
       if (this.view.hidden || kanjiOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target.closest?.("select, input, textarea")) return;
       const k = e.key;
-      if (this.state === "done" && k === "Enter" && this.limit && this.left && !this.practice) { e.preventDefault(); this.startSession(); return; }
-      if (this.state === "between" && (k === "Enter" || k === " " || k === "ArrowRight")) { e.preventDefault(); this.nextRound(); return; }
-      if (k === "ArrowRight" || k === "d") { e.preventDefault(); this.answer(true); }
+      // Presentation remote: forward = ArrowDown / PageDown, back = ArrowUp / PageUp, and
+      // holding back sends Shift+F5 (then Cmd+Option+P, ignored above as a Meta shortcut).
+      const fwd = k === "ArrowDown" || k === "PageDown";
+      const back = k === "ArrowUp" || k === "PageUp";
+      if (this.state === "done" && (k === "Enter" || fwd) && this.limit && this.left && !this.practice) { e.preventDefault(); this.startSession(); return; }
+      if (this.state === "between" && (k === "Enter" || k === " " || k === "ArrowRight" || fwd)) { e.preventDefault(); this.nextRound(); return; }
+      if (fwd) { e.preventDefault(); this.top?.classList.contains("open") ? this.answer(true) : this.flip(); } // see the meaning, then "know it"
+      else if (back) { e.preventDefault(); this.answer(false); }
+      else if (k === "F5") { e.preventDefault(); this.undo(); }
+      else if (k === "ArrowRight" || k === "d") { e.preventDefault(); this.answer(true); }
       else if (k === "ArrowLeft" || k === "a") { e.preventDefault(); this.answer(false); }
-      else if (k === " " || k === "Enter" || k === "ArrowUp" || k === "ArrowDown") { e.preventDefault(); this.flip(); }
+      else if (k === " " || k === "Enter") { e.preventDefault(); this.flip(); }
       else if (k === "z" || k === "Backspace") { e.preventDefault(); this.undo(); }
       else if (k === "k" && this.state === "card" && hasKanji(this.word?.ja)) { e.preventDefault(); this.explore(this.word); }
       else if (k === "Escape") { location.hash = "#/study"; }

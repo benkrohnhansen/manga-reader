@@ -92,6 +92,7 @@
         </div>
         <span id="words-count" class="muted small"></span>
         <span class="spacer"></span>
+        <button id="words-reset" class="btn" type="button" title="Mark every word here as not known, to study them all again">Reset known</button>
         <button id="words-export" class="btn" type="button">Export</button>
         <button id="words-delete" class="btn danger" type="button">Delete</button>
       </div>
@@ -334,7 +335,7 @@
           other devices (manga pages stay where they are). Save a sync file here, put it in iCloud Drive or
           AirDrop it, then load it on the other device. Loading merges: nothing is lost, the newer change wins,
           and devices can sync in any order.</p>
-        <div class="row">
+        <div class="row wrap">
           <button id="sync-save" class="btn primary" type="button">Save sync file</button>
           <label class="btn">Load sync file<input id="sync-load" type="file" hidden></label>
         </div>
