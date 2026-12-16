@@ -93,6 +93,7 @@ const MOCK_WORD = {
   notes: [],
 };
 let nextResult = MOCK_RESULT;
+let apiDelay = 0; // ms before a (non-streamed) answer, to test what can be done while waiting
 const TUTOR_TEXT = ["**もう** here means ", "“it's too late now”.\n\n- one\n- two"];
 const sse = (model) => [
   { type: "message_start", message: { id: "msg_t", type: "message", role: "assistant", model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 900, output_tokens: 1 } } },
@@ -112,16 +113,17 @@ page.on("request", (req) => {
   if (body.stream) {
     return req.respond({ status: 200, headers: { ...cors, "content-type": "text/event-stream" }, body: sse(body.model) });
   }
-  req.respond({
+  const result = nextResult;
+  setTimeout(() => req.respond({
     status: 200,
     headers: { ...cors, "content-type": "application/json" },
     body: JSON.stringify({
       id: "msg_test", type: "message", role: "assistant", model: body.model,
-      content: [{ type: "text", text: JSON.stringify(nextResult) }],
+      content: [{ type: "text", text: JSON.stringify(result) }],
       stop_reason: "end_turn", stop_sequence: null,
       usage: { input_tokens: 812, output_tokens: 431 },
     }),
-  });
+  }).catch(() => {}), apiDelay);
 });
 
 const shot = async (name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); };
@@ -254,8 +256,8 @@ try {
   await page.reload({ waitUntil: "networkidle0" });
   await page.waitForFunction(() => document.getElementById("page-a").naturalWidth > 0);
   ok((await text("#chapter-btn")) === "Chapter 3" && (await text("#page-label")).startsWith("2 /"), "reload resumes at saved position (ch 3, p 2)");
-  ok(await visible("#page-mic"), "one mic on the page");
-  ok((await page.$$(".page-mic")).length === 1, "only one page mic");
+  ok(await visible("#page-tutor"), "a tutor button in the corner");
+  ok(!(await page.$("#page-mic")), "no mic on the page any more");
   ok(!(await visible("#tutor")), "tutor closed at start");
   const say = (t) => page.evaluate((t) => window.__sr.say(t), t);
   const lastReq = () => apiRequests.at(-1);
@@ -292,11 +294,15 @@ try {
     (apiRequests[1].headers["anthropic-beta"] || "").includes("server-side-fallback-2026-07-01"), "a line uses the line model, Opus, with fallbacks");
   await shot("08-line-card");
 
-  // the page mic talks to the tutor: it opens on the left and listens in English
+  // the corner button opens the tutor; its mic listens in English and writes into the box
   const before = apiRequests.length;
-  await page.click("#page-mic");
-  ok(await visible("#tutor") && await page.$eval("#tutor", (e) => e.classList.contains("listening")), "page mic opens the tutor, listening at once");
-  ok(await page.$eval("#view-reader", (e) => e.classList.contains("listening")) && await page.$eval("#page-mic", (e) => e.classList.contains("on")), "screen edge glows, page mic lit");
+  await page.click("#page-tutor");
+  ok(await visible("#tutor") && !(await page.$eval("#tutor", (e) => e.classList.contains("listening"))), "corner button opens the tutor (not listening)");
+  ok(await page.evaluate(() => document.activeElement?.id) !== "tu-text", "no keyboard pops up");
+  ok(!(await visible("#page-tutor")) || (await page.$eval("#page-tutor", (e) => getComputedStyle(e).display)) === "none", "corner button hides while the tutor is open");
+  ok(await visible("#tu-send") && await page.$eval("#tu-send", (e) => e.disabled), "send is there, disabled while the box is empty");
+  await page.click("#tu-mic");
+  ok(await page.$eval("#view-reader", (e) => e.classList.contains("listening")) && await page.$eval("#tu-mic", (e) => e.classList.contains("on")), "screen edge glows, tutor mic lit");
   ok(await page.$eval("#pcard", (e) => e.hidden), "the card goes away when listening starts");
   ok(await page.evaluate(() => window.__sr.instances.at(-1).lang) === "en-US", "it listens in English");
   await say("what does mou mean");
@@ -306,8 +312,12 @@ try {
   await say("here");
   ok((await page.$eval("#tu-text", (e) => e.value)) === "what does mou mean here", "what is said is written into the tutor's box, across the pause");
   await shot("06-listening");
-  await page.click("#page-mic");
-  ok(!(await page.$eval("#view-reader", (e) => e.classList.contains("listening"))), "tapping the page mic again stops listening");
+  ok(!(await page.$eval("#tu-send", (e) => e.disabled)), "send is enabled while listening");
+  await page.click("#tu-mic");
+  ok(!(await page.$eval("#view-reader", (e) => e.classList.contains("listening"))), "tapping the mic again stops listening");
+  await sleep(300);
+  ok(apiRequests.length === before && (await page.$eval("#tu-text", (e) => e.value)).trim() === "what does mou mean here", "stopping the mic sends nothing; the text stays in the box");
+  await page.click("#tu-send");
   await page.waitForSelector("#tutor:not([hidden]) .tu-a:not(.pending)", { timeout: 15000 });
   ok(apiRequests.length === before + 1, "the question goes straight to the tutor (no translation)");
   const tu = await page.$eval("#tutor", (e) => { const r = e.getBoundingClientRect(); return { side: e.dataset.side, left: r.left, w: r.width, h: r.height }; });
@@ -324,11 +334,13 @@ try {
   ok(tcontent.at(-1).text.includes("明日 おれは 山に 登る!!!") && tcontent.at(-1).text.includes("Chapter 3, page 2"), "tutor gets the lines translated on this page");
   await shot("09-tutor-left");
 
-  // a follow-up through the page mic, with the tutor open
-  await page.click("#page-mic");
-  ok(await page.$eval("#view-reader", (e) => e.classList.contains("listening")), "page mic still works with the tutor open on the left");
+  // a follow-up: M toggles the tutor's mic, Enter sends
+  await page.keyboard.press("m");
+  ok(await page.$eval("#view-reader", (e) => e.classList.contains("listening")), "M starts the tutor's mic");
   await say("what is this");
-  await page.click("#page-mic");
+  await page.keyboard.press("m");
+  await page.focus("#tu-text");
+  await page.keyboard.press("Enter");
   await page.waitForFunction(() => document.querySelectorAll(".tu-a:not(.pending)").length === 2, { timeout: 15000 });
   req = lastReq();
   ok(req.body.messages.length === 3 && req.body.messages[2].content.at(-1).text.includes("what is this"), "the follow-up joins the conversation");
@@ -338,15 +350,16 @@ try {
   await page.click("#tu-swap");
   const sw = await page.$eval("#tutor", (e) => ({ side: e.dataset.side, right: e.getBoundingClientRect().right }));
   ok(sw.side === "right" && sw.right === 1180, "⇄ moves the tutor to the right");
-  ok(!(await visible("#page-mic")) || (await page.$eval("#page-mic", (e) => getComputedStyle(e).display)) === "none", "page mic hides under the tutor on the right");
+  ok(!(await visible("#page-tutor")) || (await page.$eval("#page-tutor", (e) => getComputedStyle(e).display)) === "none", "corner button hidden under the tutor on the right");
   await shot("10-tutor-right");
 
-  // the tutor's own mic: listens until tapped again, then asks
+  // the tutor's own mic: listens until tapped again; send (also while still listening) asks
   await page.click("#tu-mic");
   ok(await page.$eval("#tutor", (e) => e.classList.contains("listening")), "tutor mic: panel glows while listening");
   await say("and would he say that to his captain");
   ok((await page.$eval("#tu-text", (e) => e.value)) === "and would he say that to his captain", "live text in the tutor's input");
-  await page.click("#tu-mic");
+  await page.click("#tu-send");
+  ok(!(await page.$eval("#tutor", (e) => e.classList.contains("listening"))), "send while listening stops the mic");
   await page.waitForFunction(() => document.querySelectorAll(".tu-a:not(.pending)").length === 3, { timeout: 15000 });
   ok(lastReq().body.messages.at(-1).content.at(-1).text.includes("(Spoken, English speech recognition) and would he say that"), "tutor mic sends the question");
 
@@ -471,6 +484,28 @@ try {
   await page.waitForSelector(".pcard.word:not([hidden])");
   ok(apiRequests.length === n0 + 2, "tapping the same word again shows the saved card (no new request)");
 
+  // "Whole bubble" can be tapped while a word is still being translated
+  await page.keyboard.press("Escape");
+  const ob2 = await page.$$eval("#ocr-layer .ob", (bs) => bs.slice(1).map((e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })[0]);
+  if (ob2) {
+    nextResult = MOCK_WORD;
+    apiDelay = 1500;
+    await page.touchscreen.tap(ob2.x, ob2.y);
+    await page.waitForSelector("#listen-pill:not([hidden]) .lp-act:not([hidden])", { timeout: 5000 });
+    ok(await page.$eval("#pcard", (e) => e.hidden), "word still translating: no card yet, Whole bubble in the corner");
+    await shot("14b-whole-while-translating");
+    nextResult = MOCK_RESULT;
+    apiDelay = 0;
+    await page.click("#listen-pill .lp-act");
+    await page.waitForSelector(".pcard.line:not([hidden])", { timeout: 15000 });
+    await sleep(1800); // the word's answer arrives
+    ok(await page.$eval("#pcard", (e) => e.classList.contains("line") && !e.hidden) && await page.$eval("#ocr-layer .ob.active", () => true).catch(() => false),
+      "the bubble's line card stays; the late word answer doesn't replace it");
+    await page.keyboard.press("Escape");
+    await page.touchscreen.tap(ob.x, ob.y);
+    await page.waitForSelector(".pcard.word:not([hidden])");
+  } else ok(false, "need a second bubble on the page for the Whole bubble test");
+
   // Ask tutor from a card, then dictate onto the draft (M is the tutor's English mic while it is open)
   await page.click(".pc-actions .pc-btn:last-child");
   await page.waitForFunction(() => document.activeElement?.id === "tu-text");
@@ -492,9 +527,12 @@ try {
   await say("what does this mean");
   const nSent = apiRequests.length;
   await page.click("#tu-mic");
+  await sleep(200);
+  ok(apiRequests.length === nSent, "stopping the mic doesn't send");
+  await page.click("#tu-send");
   for (let i = 0; i < 100 && apiRequests.length === nSent; i++) await sleep(50);
   await page.waitForFunction(() => !document.querySelector(".tu-a.pending"), { timeout: 15000 });
-  ok(lastReq().body.messages.at(-1).content.at(-1).text.includes(`${draft}what does this mean`), "stopping the mic sends the draft with the dictated question");
+  ok(lastReq().body.messages.at(-1).content.at(-1).text.includes(`${draft}what does this mean`), "send sends the draft with the dictated question");
   const h1 = await page.$eval("#tu-text", (e) => ({ h: e.offsetHeight, over: e.classList.contains("overflowing") }));
   ok(h1.h === h0 && !h1.over, "the box shrinks back once sent");
   await shot("16-tutor-draft");

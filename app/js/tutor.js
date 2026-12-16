@@ -1,5 +1,6 @@
 // The tutor: a glass side panel over the page, on the left by default. ⇄ moves it to the
-// other side (remembered). Its own mic listens in English until tapped again, then asks.
+// other side (remembered). Its own mic listens in English until tapped again and writes into
+// the box; nothing is sent until the send button (or Enter) is pressed.
 // The conversation lasts until the series changes or "New" is tapped. Page images go with
 // the first question asked on each new page, so the tutor can see what is happening.
 
@@ -58,17 +59,20 @@ export class Tutor {
         this.micBtn.setAttribute("aria-label", on ? "Stop listening" : "Talk to the tutor");
         this.micBtn.setAttribute("aria-pressed", String(on));
         if (on) this.draftBefore = this.text.value.replace(/\s+$/, " ").trimStart();
+        else if (this.text.value.trim()) this.text.value = this.text.value.trimEnd() + " "; // ready to type or dictate more
         this.updateButtons();
         this.onListening?.(on);
       },
       // Dictation goes after whatever is already in the box (e.g. the "About 「…」:" draft).
       onText: (t) => {
+        if (t) this.dictated = true;
         this.text.value = [this.draftBefore, t].filter(Boolean).join(this.draftBefore.endsWith(" ") ? "" : " ");
         this.updateButtons();
         this.text.scrollTop = this.text.scrollHeight;
       },
-      onDone: (t) => { if (t) this.submit({ spoken: true }); },
-      onCancel: () => { this.text.value = this.draftBefore || ""; this.updateButtons(); },
+      // Stopping keeps the text in the box: send it with the send button or Enter.
+      onDone: () => {},
+      onCancel: () => { this.text.value = this.draftBefore || ""; this.dictated = false; this.updateButtons(); },
       onError: (m) => this.onToast?.(m),
     });
 
@@ -98,10 +102,15 @@ export class Tutor {
     this.translator?.placeCard();
   }
 
-  /** The page mic and M: open the tutor and listen, or stop (which sends what was said). */
+  /** M: open the tutor and listen, or stop (the text stays in the box). */
   toggleMic() {
     if (!this.listener.listening) this.open();
     this.listener.toggle();
+  }
+
+  /** The corner button: open the tutor (no keyboard, so the mic is one tap away), or close it. */
+  toggle() {
+    this.isOpen ? this.close() : this.open();
   }
 
   /** T hotkey and the Tutor button: open (if needed) and put the cursor in the text box. */
@@ -138,10 +147,10 @@ export class Tutor {
     this.renderThread();
   }
 
-  /** The mic is always there (it adds to the text); send appears once there is text. */
+  /** Mic and send are always there; send is enabled once there is text (also while listening). */
   updateButtons() {
     const has = this.text.value.trim().length > 0;
-    this.sendBtn.hidden = !has || this.listener.listening;
+    this.sendBtn.disabled = !has;
     this.fit();
   }
 
@@ -173,10 +182,12 @@ export class Tutor {
 
   // ---------------------------------------------------------------- asking
 
-  submit({ spoken = false } = {}) {
+  submit() {
     const text = this.text.value.trim();
     if (!text) return;
+    const spoken = !!this.dictated;
     this.listener.stop();
+    this.dictated = false;
     this.text.value = "";
     this.updateButtons();
     // A line of Japanese typed here is translated like a spoken one, not sent to the tutor.
@@ -276,7 +287,7 @@ export class Tutor {
     const items = ctx && this.translator ? await this.translator.history(ctx) : [];
     if (this.msgs.length || ctx !== this.ctx) return;
     const nodes = [el("p", { class: "tu-hint" },
-      "Ask about anything on the page: a word, who is speaking, why a line is said that way. Tap the mic and talk, or type.")];
+      "Ask about anything on the page: a word, who is speaking, what is going on. Type, or tap the mic and talk; then send.")];
     if (items.length) {
       nodes.push(el("div", { class: "tu-h" }, "On these pages"));
       for (const item of items) {

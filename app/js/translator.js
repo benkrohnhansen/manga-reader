@@ -1,9 +1,8 @@
 // Voice-first translation on the page.
 //
-// One faint mic in the bottom-right corner: it talks to the tutor (English). Tap it and the
-// tutor opens and listens until it is tapped again; the screen edge glows, the words appear
-// in the tutor's box and are sent when it stops. Japanese typed into the tutor's box is
-// translated here instead:
+// One faint button in the bottom-right corner opens the tutor; its mic (English) writes into
+// the tutor's box while the screen edge glows, and the send button sends. Japanese typed
+// into the tutor's box is translated here instead:
 //   one Japanese word  -> word card
 //   a Japanese phrase  -> line card
 //   English            -> the tutor, with the question asked
@@ -38,11 +37,13 @@ export class Translator {
     this.getPageImage = getPageImage;
     this.tutor = tutor;
     this.root = $("view-reader");
-    this.mic = $("page-mic");
+    this.tutorBtn = $("page-tutor");
     this.pill = $("listen-pill");
     this.pillLabel = this.pill.querySelector(".lp-label");
     this.pillText = this.pill.querySelector(".lp-text");
     this.pillHint = this.pill.querySelector(".lp-hint");
+    this.pillAct = this.pill.querySelector(".lp-act");
+    this.pillAct.addEventListener("click", () => this.pillAction?.());
     this.cardEl = $("pcard");
     this.ctx = null;
     this.busy = 0;
@@ -52,11 +53,11 @@ export class Translator {
     this.onSelection = null; // set by the reader: redraw the highlight
     this.anchorRect = null;  // set by the reader: () => DOMRect of the highlight, or null
 
-    this.mic.addEventListener("click", () => this.toggleMic());
+    this.tutorBtn.addEventListener("click", () => this.tutor.toggle());
     this.tutor.onListening = (on) => this.setListening(on);
     document.addEventListener("pointerdown", (e) => {
       // Tapping elsewhere on the page puts the card away.
-      if (!this.cardEl.hidden && !e.target.closest("#pcard, #page-mic, #tutor")) this.hideCard();
+      if (!this.cardEl.hidden && !e.target.closest("#pcard, #page-tutor, #tutor, #listen-pill")) this.hideCard();
     }, true);
   }
 
@@ -84,17 +85,9 @@ export class Translator {
 
   // ---------------------------------------------------------------- mic
 
-  /** The page mic talks to the tutor: open it and listen (English), or stop and send. */
-  toggleMic() {
-    this.tutor.toggleMic();
-  }
-
-  /** The tutor's mic went on or off: glow the screen edge and light the page mic. */
+  /** The tutor's mic went on or off: glow the screen edge. */
   setListening(on) {
     this.root.classList.toggle("listening", on);
-    this.mic.classList.toggle("on", on);
-    this.mic.setAttribute("aria-label", on ? "Stop talking to the tutor (M)" : "Talk to the tutor (M)");
-    this.mic.setAttribute("aria-pressed", String(on));
     if (on) this.hideCard();
   }
 
@@ -126,6 +119,15 @@ export class Translator {
     this.run(word.text, { source: "word", page, box: block.box, sel, line, block });
   }
 
+  /** Translate the bubble a word is in (its OCR block if on screen, else its text). */
+  wholeBubble(page, index, line) {
+    this.busy++; // a word still being translated no longer opens its card
+    this.pill.hidden = true;
+    const block = this.ctx?.ocr?.[this.ctx.pages.indexOf(page)]?.blocks?.[index];
+    if (block) this.translateBlock({ page, index, block });
+    else if (line) this.run(line, { source: "typed" });
+  }
+
   setSelection(sel) {
     this.sel = sel;
     this.onSelection?.();
@@ -152,6 +154,10 @@ export class Translator {
     this.pillLabel.textContent = sel ? "On the page" : spoken ? "Heard" : "Typed";
     this.pillText.textContent = input.length > 32 ? `…${input.slice(-32)}` : input;
     this.pillHint.textContent = "translating…";
+    // A tapped word: "Whole bubble" is there at once, no need to wait for the word.
+    const whole = source === "word" && sel;
+    this.pillAct.hidden = !whole;
+    this.pillAction = whole ? () => this.wholeBubble(sel.page, sel.index, line) : null;
 
     try {
       const earlier = (await this.history(ctx)).slice(0, 8).reverse()
@@ -339,10 +345,7 @@ export class Translator {
     if (item.source === "word") {
       whole = el("button", { class: "pc-btn", type: "button" }, "Whole line");
       whole.addEventListener("click", () => {
-        const o = this.ctx?.ocr?.[this.ctx.pages.indexOf(item.page)];
-        const block = o?.blocks?.[item.block];
-        if (block) this.translateBlock({ page: item.page, index: item.block, block });
-        else this.run(item.line, { source: "typed" });
+        this.wholeBubble(item.page, item.block, item.line);
       });
     }
     const askBtn = el("button", { class: "pc-btn", type: "button" }, "Ask tutor");

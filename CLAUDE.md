@@ -123,6 +123,17 @@ to the App Store.
   never wrap their text (`.btn` is `nowrap`), so give them room (full-width bars, flex: 1
   rows, drop decorations like the ← → arrows) instead.
 
+## Decisions made (2026-12-15)
+
+- **No page mic any more**: the bottom-right corner button (speech-bubble icon, `#page-tutor`)
+  just opens the tutor (no keyboard pops up) and hides while it is open. The tutor's mic
+  only dictates into the box; **stopping it never sends**. The send arrow is always shown
+  (filled white when there is text, faint when empty, usable while still listening), and
+  Enter sends too. M still opens the tutor and toggles its mic.
+- **"Whole bubble" while a word is translating**: the "translating…" pill in the corner has
+  a small Whole bubble button for tapped words; it drops the word's card (still saved) and
+  translates the bubble at once.
+
 ## Plan / status
 
 1. Pack script (`downloader/pack.py`). **Done.**
