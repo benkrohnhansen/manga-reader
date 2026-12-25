@@ -596,6 +596,9 @@ a.wl-page:hover { color: var(--fg); }
 .lc.open .lc-tap { display: none; }
 .lc-mean { margin: 0; font: 400 24px/1.3 var(--serif); }
 .lc-ex { margin: 0; color: rgba(255, 255, 255, 0.65); font-size: 16px; }
+.lc-hint { display: none; }
+.lc.hint .lc-hint { display: block; font-size: 20px; animation: lc-in 0.2s ease both; } /* back on a fresh card: the sentence first */
+.lc.hint .lc-back .lc-ex { display: none; } /* already shown above the meaning */
 .lc-note { margin: 0; color: var(--muted); font-size: 14px; font-style: italic; max-width: 40ch; }
 .lc-tap { margin: 0; position: absolute; bottom: 18px; }
 .lc-stamp {

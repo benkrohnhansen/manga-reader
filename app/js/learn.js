@@ -6,7 +6,9 @@
 // Knowing it in a later round counts as practice only (play the game to prove it).
 // Z (or ↶) undoes the last card, including its known mark.
 // A presentation remote works too: forward shows the meaning, forward again = know it,
-// back = not yet, hold back = undo.
+// hold back = undo. Back on a fresh card first shows only its example sentence (a hint),
+// back again shows the meaning, and back once more = not yet. While the hint is up, forward
+// or → shows the meaning, and forward / → again = know it.
 //
 // "Words" in the header limits a session to 10/20/30/50 words (setting learnSize), picked at
 // random from the words still to learn; "Next" then takes words not seen yet this visit.
@@ -47,8 +49,10 @@ export class Learn {
       const back = k === "ArrowUp" || k === "PageUp";
       if (this.state === "done" && (k === "Enter" || fwd) && this.limit && this.left && !this.practice) { e.preventDefault(); this.startSession(); return; }
       if (this.state === "between" && (k === "Enter" || k === " " || k === "ArrowRight" || fwd)) { e.preventDefault(); this.nextRound(); return; }
-      if (fwd) { e.preventDefault(); this.top?.classList.contains("open") ? this.answer(true) : this.flip(); } // see the meaning, then "know it"
-      else if (back) { e.preventDefault(); this.answer(false); }
+      const open = this.top?.classList.contains("open"), hint = this.top?.classList.contains("hint");
+      if (fwd) { e.preventDefault(); open ? this.answer(true) : this.flip(); } // see the meaning, then "know it"
+      else if (back) { e.preventDefault(); open ? this.answer(false) : hint ? this.flip() : this.hint(); } // hint, meaning, then "not yet"
+      else if (k === "ArrowRight" && hint && !open) { e.preventDefault(); this.flip(); }
       else if (k === "F5") { e.preventDefault(); this.undo(); }
       else if (k === "ArrowRight" || k === "d") { e.preventDefault(); this.answer(true); }
       else if (k === "ArrowLeft" || k === "a") { e.preventDefault(); this.answer(false); }
@@ -226,6 +230,7 @@ export class Learn {
       el("div", { class: "lc-front" },
         word.pos ? el("span", { class: "lc-pos" }, word.pos) : null,
         el("div", { class: "lc-word" }, rubyEl(word))),
+      word.example ? el("p", { class: "lc-ex lc-hint", lang: "ja" }, word.example) : null,
       el("div", { class: "lc-back" },
         el("p", { class: "lc-mean" }, word.meanings.join(" · ")),
         word.example ? el("p", { class: "lc-ex", lang: "ja" }, word.example, word.page != null ? el("span", { class: "wl-page" }, `p. ${word.page + 1}`) : null) : null,
@@ -251,7 +256,15 @@ export class Learn {
   flip() {
     if (this.state !== "card" || !this.top) return;
     const open = this.top.classList.toggle("open");
+    if (!open) this.top.classList.remove("hint");
     $("learn-flip").textContent = open ? "Hide meaning" : "Show meaning";
+  }
+
+  /** Show only the example sentence, so the meaning can be recalled from context. */
+  hint() {
+    if (this.state !== "card" || !this.top) return;
+    if (!this.word?.example) { this.flip(); return; } // nothing to hint with: show the meaning
+    this.top.classList.add("hint");
   }
 
   flyOut(know, from = 0) {

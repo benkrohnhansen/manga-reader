@@ -90,7 +90,7 @@ export class Study {
       const rows = new Map();
       for (const l of g.lists) rows.set(l.chapter, this.listRow(l, known));
       for (const j of jobs) if (j.state !== "done") rows.set(j.chapter, this.jobRow(j, rows.get(j.chapter)));
-      const ordered = [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([, r]) => r);
+      const ordered = [...rows.entries()].sort((a, b) => b[0] - a[0]).map(([, r]) => r); // newest chapter on top
 
       const words = g.lists.reduce((n, l) => n + l.words.length, 0);
       const knownN = g.lists.reduce((n, l) => n + l.words.filter((w) => vocab.isKnown(known, w)).length, 0);

@@ -134,6 +134,14 @@ to the App Store.
   a small Whole bubble button for tapped words; it drops the word's card (still saved) and
   translates the bubble at once.
 
+## Decisions made (2026-12-25)
+
+- **Learn: back first shows a hint.** On a fresh card, remote back (ArrowUp) shows only the
+  word's example sentence (no meaning) so the meaning can be recalled from context; back again
+  shows the meaning; back once more = not yet. While the hint is up, forward (ArrowDown) or →
+  shows the meaning, and forward / → again = know it. A word without an example skips the
+  hint. Keyboard ← / → on a fresh card still answer at once.
+
 ## Plan / status
 
 1. Pack script (`downloader/pack.py`). **Done.**
