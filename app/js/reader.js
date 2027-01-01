@@ -298,8 +298,8 @@ export class Reader {
     return node ? node.getBoundingClientRect() : null;
   }
 
-  /** A tap on a text block: the word under the finger, or the whole block if none is found. */
-  tapBlock(node, clientX, clientY) {
+  /** A tap on a text block: the word under the finger, or the whole block (double tap, or no word found). */
+  tapBlock(node, clientX, clientY, double = false) {
     const page = Number(node.dataset.page), index = Number(node.dataset.block);
     const i = this.visible.indexOf(page);
     const o = this.ocr[i], block = o?.blocks[index];
@@ -307,7 +307,10 @@ export class Reader {
     const r = this.imgs[i].getBoundingClientRect();
     const x = ((clientX - r.left) * o.w) / r.width, y = ((clientY - r.top) * o.h) / r.height;
     const word = wordAt(block, x, y);
-    if (word) this.translator.translateWord({ page, index, block, word });
+    if (double) {
+      // No word there: the first tap is already translating the block.
+      if (word) this.translator.wholeBubble(page, index);
+    } else if (word) this.translator.translateWord({ page, index, block, word });
     else this.translator.translateBlock({ page, index, block });
   }
 
@@ -531,14 +534,23 @@ export class Reader {
     }
     if (Math.hypot(dx, dy) > TAP_SLOP) return;
 
-    // A tap on a speech bubble translates it.
+    // A tap on a speech bubble translates the word there; a double tap the whole bubble. The
+    // word isn't held back to wait for a second tap: the bubble simply replaces it.
     const block = d.target?.closest?.(".ob");
     if (block) {
+      const t = performance.now(), last = this.lastBlockTap;
       clearTimeout(this.tapTimer);
       this.lastTap = null;
-      this.tapBlock(block, e.clientX, e.clientY);
+      if (last?.node === block && t - last.t < DOUBLE_TAP_MS + 70) {
+        this.lastBlockTap = null;
+        this.tapBlock(block, e.clientX, e.clientY, true);
+      } else {
+        this.lastBlockTap = { node: block, t };
+        this.tapBlock(block, e.clientX, e.clientY);
+      }
       return;
     }
+    this.lastBlockTap = null;
 
     const rect = this.stage.getBoundingClientRect();
     const fx = (e.clientX - rect.left) / rect.width;

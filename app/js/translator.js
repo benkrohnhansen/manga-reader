@@ -103,6 +103,7 @@ export class Translator {
     const sel = { page, index, start: null, end: null };
     this.setSelection(sel);
     const saved = (await this.history()).find((t) => t.source === "page" && t.input === text);
+    if (this.sel !== sel) return; // something else was tapped meanwhile
     if (saved) return this.showItem(saved, sel);
     this.run(text, { source: "page", page, box: block.box, sel });
   }
@@ -115,6 +116,7 @@ export class Translator {
     this.setSelection(sel);
     const saved = (await this.history()).find((t) => t.source === "word" && t.line === line &&
       t.start < word.end && t.end > word.start && (t.input === word.text || t.result.japanese.includes(word.text)));
+    if (this.sel !== sel) return; // a double tap already asked for the whole bubble
     if (saved) return this.showItem(saved, { page, index, start: saved.start, end: saved.end });
     this.run(word.text, { source: "word", page, box: block.box, sel, line, block });
   }

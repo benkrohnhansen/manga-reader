@@ -363,6 +363,20 @@ try {
   await page.waitForFunction(() => document.querySelectorAll(".tu-a:not(.pending)").length === 3, { timeout: 15000 });
   ok(lastReq().body.messages.at(-1).content.at(-1).text.includes("(Spoken, English speech recognition) and would he say that"), "tutor mic sends the question");
 
+  // "I'm lost": one tap asks for the context, with the chapter's text before this page
+  await page.type("#tu-text", "half a question");
+  const nTu = await page.$$eval(".tu-a", (a) => a.length);
+  await page.click("#tu-lost");
+  await page.waitForFunction((n) => document.querySelectorAll(".tu-a:not(.pending)").length === n + 1, { timeout: 15000 }, nTu);
+  const lostText = lastReq().body.messages.at(-1).content.at(-1).text;
+  ok(lostText.includes("I'm lost. Catch me up") && lostText.includes("earlier pages (OCR):\nPage 1:") && !/earlier pages[^]*Page [2-9]:/.test(lostText),
+    "I'm lost: sends the prompt with the earlier pages' text, nothing from later pages");
+  ok((await page.$$eval(".tu-q .bubble", (b) => b.at(-1).textContent)) === "I’m lost. What’s going on here?" && (await page.$eval("#tu-text", (e) => e.value)) === "half a question",
+    "the thread shows a short question; the draft in the box stays");
+  await page.$eval("#tu-text", (e) => { e.value = ""; e.dispatchEvent(new Event("input")); });
+  await page.click("#tu-new");
+  await shot("10b-tutor-quick");
+
   // typed Japanese in the tutor box is translated, card on the side away from the tutor
   nextResult = MOCK_RESULT;
   await page.type("#tu-text", "ルフィ");
@@ -374,7 +388,7 @@ try {
 
   // Explain -> tutor
   await page.click(".pc-btn.strong");
-  await page.waitForFunction(() => document.querySelectorAll(".tu-a:not(.pending)").length === 4, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelectorAll(".tu-a:not(.pending)").length === 1, { timeout: 15000 });
   ok(lastReq().body.messages.at(-1).content.at(-1).text.includes("Explain this in context") && (await page.$$eval(".tu-q .bubble", (b) => b.at(-1).textContent)).startsWith("Explain"),
     "Explain sends the line to the tutor");
 
@@ -483,6 +497,40 @@ try {
   await page.touchscreen.tap(ob.x, ob.y);
   await page.waitForSelector(".pcard.word:not([hidden])");
   ok(apiRequests.length === n0 + 2, "tapping the same word again shows the saved card (no new request)");
+
+  // double tap on a word -> the whole bubble (saved by now), also over the saved word's card
+  await page.keyboard.press("Escape");
+  const doubleTap = async (p, gap = 90) => { await page.touchscreen.tap(p.x, p.y); await sleep(gap); await page.touchscreen.tap(p.x, p.y); };
+  await sleep(500); // the tap before this one is not part of it
+  await doubleTap(ob);
+  await sleep(500);
+  ok(await page.$eval("#pcard", (e) => e.classList.contains("line") && !e.hidden) && (await page.$("#ocr-layer .ob.active")) && apiRequests.length === n0 + 2,
+    "double-tapping a word shows its whole bubble");
+  await page.keyboard.press("Escape");
+  await doubleTap(ob, 600);
+  await sleep(300);
+  ok(await page.$eval("#pcard", (e) => e.classList.contains("word") && !e.hidden), "two slow taps are still word taps");
+
+  // ... and on a bubble not translated yet: the late word answer doesn't replace it
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ArrowLeft"); // next page
+  await page.waitForFunction((l) => document.getElementById("page-label").textContent !== l && document.querySelector("#ocr-layer .ob"), { timeout: 5000 }, label0).catch(() => {});
+  await sleep(300);
+  const ob3 = await page.$$eval("#ocr-layer .ob", (bs) => bs.map((e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })[0]);
+  if (ob3) {
+    nextResult = MOCK_RESULT;
+    const n3 = apiRequests.length;
+    await doubleTap(ob3);
+    await page.waitForSelector(".pcard.line:not([hidden])", { timeout: 15000 });
+    await sleep(500);
+    const asked = apiRequests.slice(n3).map((r) => r.body.messages[0].content.at(-1).text);
+    ok(asked.filter((t) => t.includes("Tapped on the page")).length === 1 && await page.$eval("#ocr-layer .ob.active", () => true).catch(() => false),
+      `double tap on a new bubble translates it once (${asked.length} requests)`);
+  } else ok(false, "need a bubble on the next page for the double-tap test");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction((l) => document.getElementById("page-label").textContent === l && document.querySelector("#ocr-layer .ob"), { timeout: 5000 }, label0);
+  await sleep(300);
 
   // "Whole bubble" can be tapped while a word is still being translated
   await page.keyboard.press("Escape");

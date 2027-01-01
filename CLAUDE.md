@@ -151,12 +151,30 @@ to the App Store.
   way (old numbering in `ocr-scraped/`). Chapters 1-463 (128-130 were
   scraped and added on 2027-01-01). Page numbers in `pages/` may have gaps: a page the
   scraper failed to save.
-- **Still to be scraped**: all but the title page of 227 and 421; the title page of 130
-  (`0.jpg`); one page each in 1, 41, 62, 150, 152, 206, 209, 263, 265, 318, 321, 375, 432, 435. New pages go in
+- **Still to be scraped**: all but the title page of 227 and 421; one page each in 1, 41, 62, 206, 209, 263, 265, 318, 321, 375, 432, 435. New pages go in
   `pages/<chapter>/` and need OCR before packing.
 - **Re-import cleans up**: each CBZ's manifest has `covers` ({from, to}; last file open-ended);
   after importing, the app removes chapters in that span that the file doesn't have.
   Test: `node tools/test/reimport.mjs` (no fixtures needed).
+
+## Decisions made (2027-01-01)
+
+- **Build number** (`v<commits touching app/> · <date>`), faint at the bottom of the library and
+  Settings; `stamp_sw.py --release` writes it to `js/version.js` on deploy ("dev" locally). When a
+  newer build has been downloaded it reads "update ready, tap to reload".
+- **iOS keyboard** (`js/viewport.js`): sets `--vv-top` / `--kb` from the visual viewport, only
+  while a text field has the focus (iOS 26 can report a stale offset). Focus a field directly in
+  the tap handler, never in a timer, or iOS shows no keyboard. Test: `node tools/test/keyboard.mjs`
+  (simulated viewport and recogniser, no fixtures).
+- **Mic**: WebKit said (bug 225298, 2021) that speech recognition isn't available in Home Screen web
+  apps; not checked on the user's devices. If refused, the app says so and the mic button opens the
+  keyboard (use its dictation key). Starting the mic puts the keyboard away; typing while listening
+  pauses it; words still arriving up to 1.5 s after stopping are kept. Still never sends on its own.
+- **Double tap a word = whole bubble** (the word's request starts on the first tap anyway, so
+  single taps aren't delayed).
+- **"I'm lost"** button above the tutor's text box: sends a fixed prompt (`LOST` in `tutor.js`)
+  with the OCR text of the chapter's earlier pages, never later ones.
+- Run at most two of the headless tests at once: `study.mjs` times out under more load.
 
 ## Plan / status
 

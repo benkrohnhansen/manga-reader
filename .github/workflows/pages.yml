@@ -20,8 +20,10 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Stamp service worker version
-        run: python3 tools/stamp_sw.py
+        with:
+          fetch-depth: 0 # the build number counts commits
+      - name: Stamp build number and service worker version
+        run: python3 tools/stamp_sw.py --release
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

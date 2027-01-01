@@ -11,8 +11,9 @@ import * as vocab from "./vocab.js";
 import { Study } from "./study.js";
 import { Gravity } from "./gravity.js";
 import { Learn } from "./learn.js";
+import { BUILD } from "./version.js";
+import "./viewport.js";
 
-const APP_VERSION = "0.2.0";
 const $ = (id) => document.getElementById(id);
 
 const MODEL_SELECTS = [["set-model-word", "wordModel"], ["set-model", "model"], ["set-model-tutor", "tutorModel"], ["set-model-vocab", "vocabModel"], ["set-model-kanji", "kanjiModel"]];
@@ -40,7 +41,7 @@ function toast(text) {
 const study = new Study({ toast });
 const gravity = new Gravity({ toast });
 const learn = new Learn();
-window.mangaReader = { study, gravity, learn, translator }; // for the headless tests
+window.mangaReader = { study, gravity, learn, translator, tutor }; // for the headless tests
 
 // Escape cancels dictation (page mic or tutor mic) without sending anything. Runs first,
 // so it doesn't also close a card or leave the tutor's text box.
@@ -317,7 +318,6 @@ async function renderSettings() {
   $("set-offset").checked = settings.get("offset");
   $("set-send-page").checked = settings.get("sendPage");
   $("set-tap-text").checked = settings.get("tapText");
-  $("app-version").textContent = `Manga Reader ${APP_VERSION}`;
   renderUsage();
 
   const info = $("storage-info");
@@ -408,26 +408,27 @@ $("export-history").addEventListener("click", async () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
 });
 
-// ---------------------------------------------------------------- on-screen keyboard
-
-// iPadOS doesn't resize the layout when the keyboard opens; measure it so the
-// tutor's text box can sit above it.
-if (window.visualViewport) {
-  const vv = window.visualViewport;
-  const update = () => {
-    const kb = Math.max(0, Math.round(window.innerHeight - vv.height));
-    document.documentElement.style.setProperty("--kb", `${kb > 80 ? kb : 0}px`);
-    $("view-reader").classList.toggle("kb-open", kb > 80);
-    if (window.scrollY) window.scrollTo(0, 0);
-  };
-  vv.addEventListener("resize", update);
-  vv.addEventListener("scroll", update);
-}
-
 // ---------------------------------------------------------------- start
 
+// The build number, faint at the bottom of the library and of Settings. An installed app keeps
+// running its old files until it is reloaded, so say so when a newer build is ready.
+const versionButtons = document.querySelectorAll(".app-version");
+for (const b of versionButtons) {
+  b.textContent = BUILD;
+  b.addEventListener("click", () => location.reload());
+}
+
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("sw.js").catch((err) => console.warn("Service worker not registered:", err));
+  const sw = navigator.serviceWorker;
+  let installed = !!sw.controller; // the very first install is not an update
+  sw.addEventListener("controllerchange", () => {
+    if (installed) for (const b of versionButtons) { b.textContent = `${BUILD} · update ready, tap to reload`; b.classList.add("ready"); }
+    installed = true;
+  });
+  sw.register("sw.js").then((reg) => {
+    // iOS keeps the app in memory for days: look for a new build whenever it comes back.
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch((err) => console.warn("Service worker not registered:", err));
 }
 
 route().catch(showError);

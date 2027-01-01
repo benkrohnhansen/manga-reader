@@ -16,6 +16,8 @@ const FILES = [
   "js/translator.js",
   "js/tutor.js",
   "js/voice.js",
+  "js/viewport.js",
+  "js/version.js",
   "js/ui.js",
   "js/pagetext.js",
   "js/usage.js",

@@ -38,6 +38,7 @@
           to the iPad (for example into iCloud Drive or “On My iPad”), then tap <b>Import</b> and pick them.
           You can select several files at once.</p>
       </div>
+      <div class="app-version-row"><button class="app-version" type="button" title="App version (tap to reload)"></button></div>
     </main>
   </section>
 
@@ -220,9 +221,12 @@
         </button>
       </header>
       <div id="tu-thread" class="tu-thread scroll" aria-live="polite"></div>
+      <div class="tu-quick">
+        <button id="tu-lost" class="tu-chip" type="button" title="Catch me up: what is going on here?">I’m lost</button>
+      </div>
       <div class="tu-input">
         <label for="tu-text" class="sr-only">Ask the tutor</label>
-        <textarea id="tu-text" rows="1" autocomplete="off" autocorrect="on" spellcheck="false"
+        <textarea id="tu-text" rows="1" enterkeyhint="send" autocomplete="off" autocorrect="on" spellcheck="false"
           placeholder="Ask, or type a line from the page…"></textarea>
         <button id="tu-mic" class="mic" type="button" aria-label="Talk to the tutor" aria-pressed="false">
           <svg width="14" height="17" viewBox="0 0 16 18" fill="none" aria-hidden="true"><rect x="5" y="1" width="6" height="10" rx="3" stroke="currentColor" stroke-width="1.4"/><path d="M2 8a6 6 0 0 0 12 0M8 14v3" stroke="currentColor" stroke-width="1.4"/></svg>
@@ -316,7 +320,7 @@
             <option value="1">100%</option>
           </select>
         </label>
-        <label class="check"><input id="set-tap-text" type="checkbox"> Tap a speech bubble to translate it (uses the OCR text packed with the chapter)</label>
+        <label class="check"><input id="set-tap-text" type="checkbox"> Tap a word to translate it, double-tap it for the whole speech bubble (uses the OCR text packed with the chapter)</label>
         <p class="muted small">Right to left: tap or swipe on the <b>left</b> side for the next page. Tap the middle to show the toolbar, double-tap it to zoom.
           The button in the corner opens the tutor. Its mic writes what you say into the box (tap it again to stop);
           nothing is sent until you tap the send arrow or press Enter. Japanese typed there gives a word or line card.
@@ -348,7 +352,7 @@
         <p class="muted small">Everything you translate is saved on this device. Export it as a backup.</p>
         <button id="export-history" class="btn" type="button">Export as JSON</button>
       </div>
-      <p class="muted small center" id="app-version"></p>
+      <div class="app-version-row"><button class="app-version" type="button" title="App version (tap to reload)"></button></div>
     </main>
   </section>
 

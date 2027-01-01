@@ -19,7 +19,8 @@
   --serif: ui-serif, "New York", "Iowan Old Style", "Newsreader", Georgia, serif;
   --mincho: "Hiragino Mincho ProN", "Hiragino Mincho Pro", "Yu Mincho", "Shippori Mincho", "Noto Serif JP", "Noto Serif CJK JP", serif;
   --sans: -apple-system, BlinkMacSystemFont, system-ui, "Inter", "Hiragino Sans", "Noto Sans JP", sans-serif;
-  --kb: 0px; /* on-screen keyboard height, set from JS */
+  --kb: 0px; /* covered by the on-screen keyboard; set by viewport.js */
+  --vv-top: 0px; /* slid out of view above while the keyboard is open (iOS) */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --tutor-w: min(430px, 88vw);
@@ -276,7 +277,7 @@ button.pc-w span { text-decoration: underline dotted rgba(255, 255, 255, 0.35); 
 
 /* ---------------------------------------------------------------- tutor */
 .tutor {
-  position: absolute; top: 0; bottom: var(--kb); width: var(--tutor-w); z-index: 8;
+  position: absolute; top: var(--vv-top); bottom: var(--kb); width: var(--tutor-w); z-index: 8;
   display: flex; flex-direction: column;
   padding-top: var(--safe-top);
   background: rgba(14, 14, 16, 0.68); -webkit-backdrop-filter: blur(26px) saturate(1.5); backdrop-filter: blur(26px) saturate(1.5);
@@ -321,6 +322,14 @@ button.pc-w span { text-decoration: underline dotted rgba(255, 255, 255, 0.35); 
 .dots i { width: 5px; height: 5px; background: rgba(255, 255, 255, 0.7); animation: breathe 1.2s ease-in-out infinite; }
 .dots i:nth-child(2) { animation-delay: 0.2s; }
 .dots i:nth-child(3) { animation-delay: 0.4s; }
+/* one-tap questions, above the text box */
+.tu-quick { display: flex; padding: 10px 14px 0 24px; border-top: 1px solid var(--hair-soft); }
+.tu-chip {
+  min-height: 36px; padding: 0 14px; cursor: pointer; background: transparent; border: 1px solid var(--hair-mid); border-radius: 0;
+  font: 500 12px var(--sans); letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.75); white-space: nowrap;
+}
+.tu-chip:active { color: #fff; border-color: #fff; background: rgba(255, 255, 255, 0.08); }
+.tu-quick + .tu-input { border-top: 0; }
 .tu-input {
   display: flex; align-items: flex-end; gap: 6px;
   padding: 12px 14px calc(16px + var(--safe-bottom)) 24px; border-top: 1px solid var(--hair-soft);
@@ -329,7 +338,7 @@ button.pc-w span { text-decoration: underline dotted rgba(255, 255, 255, 0.35); 
 .tu-input textarea {
   /* Starts at two lines and grows with the text (tutor.js sets the height) up to
      --tu-max; past that it scrolls, with a thin scrollbar that only exists then. */
-  --tu-max: min(240px, 34vh);
+  --tu-max: min(240px, calc((100vh - var(--vv-top) - var(--kb)) * 0.34));
   flex: 1; min-width: 0; min-height: 66px; max-height: var(--tu-max); resize: none; padding: 11px 12px;
   background: rgba(255, 255, 255, 0.06); border: 1px solid var(--hair-mid); border-radius: 0; color: #fff;
   font: 16px/1.4 var(--sans); overflow-y: hidden;
@@ -342,6 +351,19 @@ button.pc-w span { text-decoration: underline dotted rgba(255, 255, 255, 0.35); 
 .tu-input textarea::placeholder { color: rgba(255, 255, 255, 0.4); }
 .tu-input textarea:focus { outline: none; border-color: var(--hair); }
 .tutor.listening textarea { color: rgba(255, 255, 255, 0.65); }
+/* tapped, but the recogniser isn't hearing yet */
+.tutor.starting .tu-glow { animation: none; opacity: 0.35; }
+.tutor.starting .mic.on { opacity: 0.55; }
+/* Phone on its side with the keyboard open: hardly any height left. */
+@media (max-height: 480px) {
+  .reader.kb-open .tu-head { padding-top: 2px; padding-bottom: 2px; }
+  .reader.kb-open .tu-title h2, .reader.kb-open .tu-where { display: none; }
+  .reader.kb-open .tu-input { padding-top: 6px; padding-bottom: 6px; }
+  .reader.kb-open .tu-input textarea { min-height: 44px; }
+  .reader.kb-open .tu-quick { display: none; }
+  .reader.kb-open .tu-input { border-top: 1px solid var(--hair-soft); }
+  .reader.kb-open .tu-thread { padding-top: 8px; padding-bottom: 8px; }
+}
 
 /* ---------------------------------------------------------------- sheet & busy overlay */
 .sheet, .busy { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.45); display: flex; }
@@ -407,6 +429,15 @@ input:focus, select:focus { outline: none; border-color: var(--hair); }
   .tab-rule { margin: 0 11px; height: 21px; }
   .bar-actions .btn:not(.icon) { padding: 0 10px; }
 }
+
+/* the build number: quiet, until an update is waiting */
+.app-version {
+  display: block; margin: 0 auto; padding: 10px 16px; background: none; border: 0; cursor: pointer;
+  font: 11px var(--sans); letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.28);
+}
+.app-version-row { margin-top: 20px; }
+.app-version.ready { color: var(--fg); }
+.reader.kb-open .toast { bottom: calc(var(--kb) + 16px); }
 
 .app-toast { position: fixed; z-index: 30; white-space: pre-line; bottom: auto; top: calc(70px + var(--safe-top)); }
 .spacer { flex: 1; }
@@ -509,7 +540,7 @@ a.wl-page:hover { color: var(--fg); }
 }
 
 /* ---------------------------------------------------------------- game */
-.play { background: #000; height: calc(100% - var(--kb)); bottom: auto; }
+.play { background: #000; top: var(--vv-top); height: calc(100% - var(--vv-top) - var(--kb)); bottom: auto; }
 .play-field { position: relative; flex: 1; min-height: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 120%, #15151a 0%, #050506 60%, #000 100%); }
 .play-field canvas { position: absolute; inset: 0; display: block; }
 .play-hud {
