@@ -20,7 +20,12 @@ With --ocr (default: the project's ocr/ folder, if it exists) each page's mokuro
 under the chapter's "ocr".
 
 Packing is incremental: an existing CBZ is skipped unless the chapters in it
-changed (new pages, or a group that was incomplete last time).
+changed (new or different pages, or a group that was incomplete last time).
+
+Each file also says which chapter numbers it "covers" (e.g. from 121 up to, not including,
+141; the last file is open-ended). Importing it removes chapters in that span that the file
+doesn't have, so a corrected set replaces a wrongly numbered one. Left out with --chapters,
+where a file may hold only part of its span.
 
 Examples:
     python3 downloader/pack.py ~/automation-tools/image-saver/output --title "One Piece"
@@ -132,13 +137,15 @@ def attach_ocr(chapters, ocr_root: Path | None):
     return missing
 
 
-def build_manifest(title: str, series_id: str, group):
+def build_manifest(title: str, series_id: str, group, covers=None):
     manifest = {
         "format": "manga-reader",
         "version": FORMAT_VERSION,
         "series": {"id": series_id, "title": title, "direction": "rtl"},
         "chapters": [],
     }
+    if covers:
+        manifest["covers"] = covers
     for chapter in group:
         folder = fmt_number(chapter["number"])
         entry = {
@@ -158,6 +165,19 @@ def existing_manifest(path: Path):
             return json.loads(zf.read("manga.json"))
     except (OSError, KeyError, zipfile.BadZipFile, json.JSONDecodeError):
         return None
+
+
+def same_images(path: Path, manifest, group):
+    """Do the images in an existing CBZ have the sizes of the source files?"""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            return all(
+                zf.getinfo(arcname).file_size == src.stat().st_size
+                for chapter, entry in zip(group, manifest["chapters"])
+                for src, arcname in zip(chapter["pages"], entry["pages"])
+            )
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return False
 
 
 def write_cbz(path: Path, manifest, group):
@@ -223,9 +243,13 @@ def main(argv=None):
     total_pages = sum(len(c["pages"]) for c in chapters)
     for block in sorted(groups):
         group = groups[block]
-        manifest = build_manifest(args.title, series_id, group)
+        covers = None if args.chapters else {
+            "from": block * args.per_file + 1 if block else 0,
+            "to": None if block == max(groups) else (block + 1) * args.per_file + 1,
+        }
+        manifest = build_manifest(args.title, series_id, group, covers)
         path = out_dir / group_file_name(args.title, group)
-        if not args.force and path.exists() and existing_manifest(path) == manifest:
+        if not args.force and path.exists() and existing_manifest(path) == manifest and same_images(path, manifest, group):
             skipped += 1
             continue
         # A group that grew (more chapters downloaded) gets a new file name; drop the old one.

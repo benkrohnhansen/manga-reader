@@ -142,6 +142,22 @@ to the App Store.
   shows the meaning, and forward / → again = know it. A word without an example skips the
   hint. Keyboard ← / → on a fresh card still answer at once.
 
+## Decisions made (2026-12-26)
+
+- **Chapters renumbered.** image-saver starts a new folder at every dark frame, so dark pages
+  split chapters and its folder numbers are wrong from 103 on. `downloader/fix_one_piece.py`
+  (one-off, has run) maps the folders to the real chapters: **`pages/<chapter>/` is now the
+  source for `pack.py`** (hard links; scraper output untouched) and `ocr/` is numbered the same
+  way (old numbering in `ocr-scraped/`). Chapters 1-463 (128-130 were
+  scraped and added on 2027-01-01). Page numbers in `pages/` may have gaps: a page the
+  scraper failed to save.
+- **Still to be scraped**: all but the title page of 227 and 421; the title page of 130
+  (`0.jpg`); one page each in 1, 41, 62, 150, 152, 206, 209, 263, 265, 318, 321, 375, 432, 435. New pages go in
+  `pages/<chapter>/` and need OCR before packing.
+- **Re-import cleans up**: each CBZ's manifest has `covers` ({from, to}; last file open-ended);
+  after importing, the app removes chapters in that span that the file doesn't have.
+  Test: `node tools/test/reimport.mjs` (no fixtures needed).
+
 ## Plan / status
 
 1. Pack script (`downloader/pack.py`). **Done.**
@@ -200,6 +216,7 @@ push reaches the iPad and phone on their next online launch).
 ## Layout
 
 - `downloader/` — `pack.py`: chapter folders -> CBZ files (Python, stdlib only)
+- `pages/` — chapter page images with the right chapter numbers, input of `pack.py` (local data)
 - `library/` — packed CBZs (local data, keep out of git)
 - `app/` — the PWA (`js/`: db, zip, importer, reader, translator, tutor, voice, ui, claude, settings, main,
   vocab, study, gravity, learn, kanji)

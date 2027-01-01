@@ -5,3 +5,5 @@ __pycache__/
 ocr/
 vocab/
 tools/vocab/
+pages/
+ocr-scraped/

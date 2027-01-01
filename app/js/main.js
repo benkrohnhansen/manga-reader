@@ -233,17 +233,18 @@ $("import-input").addEventListener("change", async (e) => {
   navigator.storage?.persist?.().catch(() => {});
 
   const failures = [];
-  let imported = 0;
+  let imported = 0, removed = 0;
   for (const [i, file] of files.entries()) {
     // The picker can't filter by type (iPadOS doesn't know .cbz), so check here.
     if (!/\.(cbz|zip)$/i.test(file.name)) { failures.push(`${file.name}: not a .cbz or .zip file`); continue; }
     title.textContent = `Importing ${i + 1} of ${files.length}: ${file.name}`;
     try {
-      await importArchive(file, ({ chapter, chapters, title: chTitle }) => {
+      const done = await importArchive(file, ({ chapter, chapters, title: chTitle }) => {
         bar.value = (i + chapter / chapters) / files.length;
         detail.textContent = chTitle ? `${chTitle} (${chapter + 1}/${chapters})` : "";
       });
       imported++;
+      removed += done.removed.length;
     } catch (err) {
       console.error(err);
       failures.push(`${file.name}: ${err.message || err}`);
@@ -253,6 +254,7 @@ $("import-input").addEventListener("change", async (e) => {
   busy.hidden = true;
   await renderLibrary();
   if (failures.length) alert(`Imported ${imported} of ${files.length} file(s).\n\n${failures.join("\n")}`);
+  else if (removed) toast(`Imported ${imported} file${imported === 1 ? "" : "s"}; removed ${removed} old chapter${removed === 1 ? "" : "s"} no longer in ${imported === 1 ? "it" : "them"}`);
 });
 
 // ---------------------------------------------------------------- settings

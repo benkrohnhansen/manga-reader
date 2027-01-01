@@ -93,6 +93,19 @@ export const putChapter = (chapter, blobs, ocr = []) =>
     s.chapters.put({ ...chapter, pageCount: blobs.length, hasOcr: ocr.some(Boolean) });
   });
 
+/** Remove a series' chapters numbered from..to (to not included; null = no end), except `keep`. Returns their numbers. */
+export const pruneChapters = (seriesId, { from, to }, keep) =>
+  tx(["chapters", "pages", "ocr"], "readwrite", async (s) => {
+    const numbers = (await promisify(s.chapters.getAllKeys(seriesRange(seriesId)))).map((k) => k[1])
+      .filter((n) => n >= from && (to === null || n < to) && !keep.includes(n));
+    for (const n of numbers) {
+      s.pages.delete(chapterPagesRange(seriesId, n));
+      s.ocr.delete(chapterPagesRange(seriesId, n));
+      s.chapters.delete([seriesId, n]);
+    }
+    return numbers;
+  });
+
 // ---- pages ----
 export const getPage = (seriesId, number, index) =>
   tx("pages", "readonly", (s) => promisify(s.pages.get([seriesId, number, index]))).then((r) => r?.blob ?? null);

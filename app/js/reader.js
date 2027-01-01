@@ -83,7 +83,8 @@ export class Reader {
 
     const target = start ?? progress ?? { chapter: this.chapters[0].number, page: 0 };
     const idx = this.chapters.findIndex((c) => c.number === target.chapter);
-    this.ci = idx >= 0 ? idx : 0;
+    // A chapter that is gone (renumbered, or not imported): open the one before it.
+    this.ci = idx >= 0 ? idx : Math.max(0, this.chapters.findLastIndex((c) => c.number < target.chapter));
     this.page = idx >= 0 ? Math.min(target.page ?? 0, this.chapter.pageCount - 1) : 0;
 
     this.root.classList.toggle("rtl", this.rtl);

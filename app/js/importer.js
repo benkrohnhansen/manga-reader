@@ -5,7 +5,7 @@
 // (or the whole archive is one chapter), and the file name becomes the series title.
 
 import { openZip, readEntry, readText } from "./zip.js";
-import { getSeries, putSeries, putChapter, getChapters } from "./db.js";
+import { getSeries, putSeries, putChapter, getChapters, pruneChapters } from "./db.js";
 
 const MIME = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", avif: "image/avif" };
 
@@ -22,11 +22,18 @@ function lastNumber(text) {
   return m ? parseFloat(m[1]) : null;
 }
 
+/** The span of chapter numbers a file stands for ({ from, to }, to = null: open-ended), or null. */
+function planCovers(c) {
+  const ok = Number.isFinite(c?.from) && (c.to === null || Number.isFinite(c.to));
+  return ok ? { from: c.from, to: c.to } : null;
+}
+
 async function planFromManifest(zip, manifestEntry) {
   const m = JSON.parse(await readText(zip, manifestEntry));
   if (!m?.series?.id || !Array.isArray(m.chapters)) throw new Error("manga.json is missing series or chapters.");
   const byName = new Map(zip.entries.map((e) => [e.name, e]));
   return {
+    covers: planCovers(m.covers),
     series: { id: m.series.id, title: m.series.title || m.series.id, direction: m.series.direction || "rtl" },
     chapters: m.chapters.map((c) => ({
       number: Number(c.number),
@@ -73,7 +80,9 @@ async function planGeneric(zip, fileName) {
 
 /**
  * Import one archive. onProgress({ chapter, chapters, title }) is called per chapter.
- * Returns { seriesId, title, chapters }.
+ * Chapters already stored under the same number are replaced; ones in the span the file
+ * covers but no longer has (e.g. after a renumbering) are removed once the rest is in.
+ * Returns { seriesId, title, chapters, removed: [numbers] }.
  */
 export async function importArchive(file, onProgress = () => {}) {
   const zip = await openZip(file);
@@ -98,6 +107,8 @@ export async function importArchive(file, onProgress = () => {}) {
     await putChapter({ seriesId: plan.series.id, number: ch.number, title: ch.title }, blobs, ocr);
     done++;
   }
+  const removed = plan.covers && plan.chapters.length
+    ? await pruneChapters(plan.series.id, plan.covers, plan.chapters.map((c) => c.number)) : [];
   onProgress({ chapter: done, chapters: plan.chapters.length, title: "" });
-  return { seriesId: plan.series.id, title: plan.series.title, chapters: plan.chapters.length };
+  return { seriesId: plan.series.id, title: plan.series.title, chapters: plan.chapters.length, removed };
 }
